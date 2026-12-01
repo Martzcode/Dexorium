@@ -10,9 +10,9 @@ use std::path::Path;
 
 use pdx_app::SpeciesRepository;
 use pdx_domain::{
-    AbilityRef, BaseStats, EvolutionStepView, FlavorTextEntry, FormSummary, PokemonDetail,
-    SortCriterion, SortDirection, SpeciesDetail, SpeciesListQuery, SpeciesPage, SpeciesSortField,
-    SpeciesStat, SpeciesSummary, TypeEffectiveness, TypeMatchMode,
+    AbilityRef, BaseStats, EvolutionStepView, FlavorTextEntry, FormSummary, PokedexSummary,
+    PokemonDetail, SortCriterion, SortDirection, SpeciesDetail, SpeciesListQuery, SpeciesPage,
+    SpeciesSortField, SpeciesStat, SpeciesSummary, TypeEffectiveness, TypeMatchMode,
 };
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params, params_from_iter};
@@ -212,6 +212,7 @@ impl SqliteSpeciesRepository {
             .map_err(db_error)?;
 
         let mut page_params = sql.params;
+        page_params.extend(sql.order_params);
         page_params.push(Value::Integer(i64::from(query.limit)));
         page_params.push(Value::Integer(i64::from(query.offset)));
 
@@ -238,6 +239,10 @@ impl SqliteSpeciesRepository {
                         types: load_types(&self.connection, form_id)?,
                         stats,
                         bst,
+                        regional_number: match query.pokedex.as_deref() {
+                            Some(pokedex) => load_regional_number(&self.connection, pokedex, id)?,
+                            None => None,
+                        },
                     })
                 },
             )
@@ -272,6 +277,35 @@ impl SpeciesRepository for SqliteSpeciesRepository {
 
     fn list_species(&self, query: &SpeciesListQuery) -> Result<SpeciesPage, String> {
         self.query_page(query)
+    }
+
+    fn regional_number(&self, species_id: i64, pokedex: &str) -> Result<Option<u16>, String> {
+        load_regional_number(&self.connection, pokedex, species_id)
+    }
+
+    fn list_pokedexes(&self) -> Result<Vec<PokedexSummary>, String> {
+        let mut statement = self
+            .connection
+            .prepare(
+                "SELECT p.slug, p.region_slug, COUNT(pe.species_id)
+                   FROM pokedex p
+                   JOIN pokedex_entry pe ON pe.pokedex_id = p.id
+                  GROUP BY p.id
+                  ORDER BY p.is_main_series DESC, p.id",
+            )
+            .map_err(db_error)?;
+
+        statement
+            .query_map([], |row| {
+                Ok(PokedexSummary {
+                    slug: row.get(0)?,
+                    region_slug: row.get(1)?,
+                    entry_count: row.get(2)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_error)
     }
 
     fn species_detail(&self, id: i64, lang: &str) -> Result<Option<SpeciesDetail>, String> {
@@ -624,7 +658,8 @@ SELECT a.id,
        a.slug,
        COALESCE(t.value, t_en.value, a.slug) AS name,
        fa.slot,
-       fa.is_hidden
+       fa.is_hidden,
+       a.generation_id
 FROM form_ability fa
 JOIN ability a ON a.id = fa.ability_id
 LEFT JOIN translation t
@@ -656,6 +691,7 @@ fn load_abilities(
                 name: row.get(2)?,
                 slot: u8::try_from(row.get::<_, i64>(3)?).unwrap_or(1),
                 is_hidden: row.get::<_, i64>(4)? != 0,
+                generation_id: get_u16(row, 5)?,
             })
         })
         .map_err(db_error)?
@@ -997,6 +1033,34 @@ struct ListSql {
     where_clause: String,
     order_clause: String,
     params: Vec<Value>,
+    /// Parameters bound by the `ORDER BY` fragment, appended after `params`.
+    order_params: Vec<Value>,
+}
+
+const REGIONAL_NUMBER_SQL: &str = "(SELECT pe.entry_number
+                                      FROM pokedex_entry pe
+                                      JOIN pokedex p ON p.id = pe.pokedex_id
+                                     WHERE pe.species_id = s.id
+                                       AND p.slug = ?)";
+
+/// Reads the entry number of one species inside a regional Pokédex.
+fn load_regional_number(
+    connection: &Connection,
+    pokedex: &str,
+    species_id: i64,
+) -> Result<Option<u16>, String> {
+    connection
+        .query_row(
+            "SELECT pe.entry_number
+               FROM pokedex_entry pe
+               JOIN pokedex p ON p.id = pe.pokedex_id
+              WHERE pe.species_id = ?1
+                AND p.slug = ?2",
+            params![species_id, pokedex],
+            |row| get_u16(row, 0),
+        )
+        .optional()
+        .map_err(db_error)
 }
 
 /// Builds the shared `WHERE`/`ORDER BY` fragments of a list query.
@@ -1170,6 +1234,18 @@ fn build_list_sql(query: &SpeciesListQuery) -> Option<ListSql> {
         where_clause.push(')');
     }
 
+    if let Some(pokedex) = &query.pokedex {
+        where_clause.push_str(
+            " AND EXISTS (
+                SELECT 1
+                  FROM pokedex_entry pe
+                  JOIN pokedex p ON p.id = pe.pokedex_id
+                 WHERE pe.species_id = s.id
+                   AND p.slug = ?)",
+        );
+        params.push(Value::Text(pokedex.clone()));
+    }
+
     if let Some(favorite_ids) = &query.favorite_ids {
         if favorite_ids.is_empty() {
             where_clause.push_str(" AND 1 = 0");
@@ -1186,12 +1262,20 @@ fn build_list_sql(query: &SpeciesListQuery) -> Option<ListSql> {
         }
     }
 
-    let order_clause = build_order_clause(&query.sort);
+    let mut order_params = Vec::new();
+    let order_clause = match query.pokedex.as_deref() {
+        Some(pokedex) if query.sort.is_empty() => {
+            order_params.push(Value::Text(pokedex.to_owned()));
+            format!(" ORDER BY {REGIONAL_NUMBER_SQL} ASC, s.national_dex_number ASC")
+        }
+        _ => build_order_clause(&query.sort),
+    };
 
     Some(ListSql {
         where_clause,
         order_clause,
         params,
+        order_params,
     })
 }
 

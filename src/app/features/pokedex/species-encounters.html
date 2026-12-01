@@ -1,0 +1,153 @@
+@if (totalCount() > 0) {
+  <section class="rounded-xl border border-line bg-panel p-5">
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 class="m-0 font-mono text-[0.66rem] uppercase tracking-[0.14em] text-ink-muted">
+        {{ 'locations.encounters' | transloco }}
+      </h2>
+      @if (encounters().length > 0) {
+        <p class="m-0 font-mono text-[0.68rem] text-ink-muted">
+          {{ 'pokedex.encounters.places' | transloco: { count: placeCount() } }}
+        </p>
+      }
+    </div>
+
+    @if (encounters().length === 0) {
+      <p class="mt-3 text-sm text-ink-soft">
+        {{ 'pokedex.detail.version.noEncounters' | transloco }}
+      </p>
+    } @else {
+      <div class="mt-3 flex flex-col gap-3">
+        @for (group of groups(); track group.category) {
+          <div class="rounded-lg border border-line">
+            <button
+              class="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-panel-muted/60"
+              type="button"
+              [attr.aria-expanded]="isOpen(group.category)"
+              [attr.aria-controls]="'encounters-' + group.category"
+              (click)="toggle(group.category)"
+            >
+              <span class="text-sm font-semibold text-ink">
+                {{ 'pokedex.encounters.category.' + group.category | transloco }}
+              </span>
+              <span class="flex items-center gap-3 font-mono text-[0.68rem] text-ink-muted">
+                {{ 'pokedex.encounters.places' | transloco: { count: group.locationCount } }}
+                <span aria-hidden="true">{{ isOpen(group.category) ? '▾' : '▸' }}</span>
+              </span>
+            </button>
+
+            @if (isOpen(group.category)) {
+              <div
+                class="overflow-x-auto border-t border-line"
+                [id]="'encounters-' + group.category"
+              >
+                <table class="w-full min-w-[640px] border-collapse text-left text-sm">
+                  <thead>
+                    <tr class="bg-panel-muted/40">
+                      <th
+                        class="px-3 py-2 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                        scope="col"
+                      >
+                        {{ 'pokedex.encounters.location' | transloco }}
+                      </th>
+                      <th
+                        class="px-3 py-2 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                        scope="col"
+                      >
+                        {{ 'pokedex.encounters.method' | transloco }}
+                      </th>
+                      <th
+                        class="px-3 py-2 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                        scope="col"
+                      >
+                        {{ 'pokedex.encounters.levels' | transloco }}
+                      </th>
+                      <th
+                        class="px-3 py-2 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                        scope="col"
+                      >
+                        {{ 'pokedex.encounters.chance' | transloco }}
+                      </th>
+                      <th
+                        class="px-3 py-2 font-mono text-[0.58rem] font-semibold uppercase tracking-[0.08em] text-ink-muted"
+                        scope="col"
+                      >
+                        {{ 'pokedex.encounters.versions' | transloco }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of group.rows; track row.id) {
+                      <tr class="border-t border-line/70 align-top">
+                        <td class="px-3 py-2">
+                          <a
+                            class="font-semibold text-ink no-underline hover:text-accent"
+                            [routerLink]="['/locations', row.locationId]"
+                          >
+                            {{ row.locationName }}
+                          </a>
+                          @if (row.conditions.length > 0) {
+                            <div class="mt-1 flex flex-wrap gap-1">
+                              @for (condition of row.conditions; track condition) {
+                                <span
+                                  class="rounded-full border border-line bg-panel-muted px-2 py-0.5 text-[0.66rem] text-ink-soft"
+                                >
+                                  {{ conditionLabel(condition) }}
+                                </span>
+                              }
+                            </div>
+                          }
+                        </td>
+                        <td class="px-3 py-2 text-ink-soft">{{ row.methodName }}</td>
+                        <td
+                          class="whitespace-nowrap px-3 py-2 font-mono text-[0.78rem] text-ink-soft"
+                        >
+                          {{ formatLevels(row.minLevel, row.maxLevel) }}
+                        </td>
+                        <td class="whitespace-nowrap px-3 py-2">
+                          <span class="flex items-center gap-2">
+                            <span
+                              class="h-1.5 w-14 overflow-hidden rounded-full bg-panel-muted"
+                              aria-hidden="true"
+                            >
+                              <span
+                                class="block h-full rounded-full bg-accent"
+                                [style.width.%]="chanceWidth(row.chance)"
+                              ></span>
+                            </span>
+                            <span class="font-mono text-[0.78rem] text-ink">{{ row.chance }}%</span>
+                          </span>
+                        </td>
+                        <td class="px-3 py-2">
+                          <span class="flex flex-wrap gap-1">
+                            @for (
+                              version of row.versions.slice(0, visibleVersions);
+                              track version.slug
+                            ) {
+                              <span
+                                class="rounded-full border border-line px-2 py-0.5 text-[0.66rem] text-ink-soft"
+                              >
+                                {{ version.name }}
+                              </span>
+                            }
+                            @if (row.versions.length > visibleVersions) {
+                              <span
+                                class="rounded-full border border-line px-2 py-0.5 text-[0.66rem] text-ink-muted"
+                                [attr.title]="hiddenVersions(row)"
+                              >
+                                +{{ row.versions.length - visibleVersions }}
+                              </span>
+                            }
+                          </span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+}

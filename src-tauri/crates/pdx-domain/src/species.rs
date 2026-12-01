@@ -49,6 +49,20 @@ pub struct SpeciesSummary {
     pub stats: BaseStats,
     /// Base stat total.
     pub bst: u16,
+    /// Number inside the requested regional Pokédex, when one was selected.
+    pub regional_number: Option<u16>,
+}
+
+/// One regional or game Pokédex a species can belong to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PokedexSummary {
+    /// Stable slug (for example `paldea` or `kanto`).
+    pub slug: String,
+    /// Region slug the Pokédex belongs to, when known.
+    pub region_slug: Option<String>,
+    /// Number of species listed in this Pokédex.
+    pub entry_count: u32,
 }
 
 /// How the requested type filter must match the types of a form.
@@ -181,6 +195,9 @@ pub struct SpeciesListQuery {
     /// The command resolves the identifiers from the user database before the
     /// query reaches the repository, so the reference database stays read-only.
     pub favorites_only: bool,
+    /// Regional Pokédex slug. When set, only its species are returned and the
+    /// default order is the regional entry number.
+    pub pokedex: Option<String>,
     /// Requested sort order. Empty means "national dex number ascending".
     pub sort: Vec<SortCriterion>,
     /// Zero-based index of the first item.
@@ -205,6 +222,7 @@ impl Default for SpeciesListQuery {
             flags: SpeciesFlags::default(),
             favorite_ids: None,
             favorites_only: false,
+            pokedex: None,
             sort: Vec::new(),
             offset: 0,
             limit: 0,

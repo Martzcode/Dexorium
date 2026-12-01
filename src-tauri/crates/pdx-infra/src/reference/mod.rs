@@ -33,6 +33,86 @@ mod tests {
         }
     }
 
+    fn seed_pokedex(repository: &SqliteSpeciesRepository) {
+        // Species 6, 1 and 4 appear in a toy regional dex, in reverse national order.
+        repository
+            .connection
+            .execute_batch(
+                "INSERT INTO pokedex (id, slug, region_slug, is_main_series) VALUES (1, 'toy', 'kanto', 1);
+                 INSERT INTO pokedex_entry (pokedex_id, species_id, entry_number)
+                 SELECT 1, id, CASE national_dex_number WHEN 6 THEN 1 WHEN 4 THEN 2 ELSE 3 END
+                   FROM species WHERE national_dex_number IN (1, 4, 6);",
+            )
+            .expect("regional dex should seed");
+    }
+
+    #[test]
+    fn regional_pokedex_filters_and_orders_by_entry_number() {
+        let repository = repository();
+        seed_pokedex(&repository);
+
+        let page = repository
+            .list_species(&SpeciesListQuery {
+                pokedex: Some("toy".to_owned()),
+                ..list_query()
+            })
+            .expect("regional list should succeed");
+
+        let numbers: Vec<_> = page
+            .items
+            .iter()
+            .map(|item| item.national_dex_number)
+            .collect();
+        assert_eq!(numbers, vec![6, 4, 1]);
+        assert_eq!(page.total, 3);
+        assert_eq!(page.items[0].regional_number, Some(1));
+        assert_eq!(page.items[2].regional_number, Some(3));
+    }
+
+    #[test]
+    fn regional_number_tells_whether_a_species_is_in_a_pokedex() {
+        let repository = repository();
+        seed_pokedex(&repository);
+
+        // Species 6 is entry 1 of the toy dex; species 25 is not part of it.
+        assert_eq!(
+            repository.regional_number(6, "toy").expect("lookup"),
+            Some(1)
+        );
+        assert_eq!(repository.regional_number(25, "toy").expect("lookup"), None);
+        assert_eq!(
+            repository.regional_number(6, "nowhere").expect("lookup"),
+            None
+        );
+    }
+
+    #[test]
+    fn unknown_pokedex_returns_no_species() {
+        let repository = repository();
+
+        let page = repository
+            .list_species(&SpeciesListQuery {
+                pokedex: Some("nowhere".to_owned()),
+                ..list_query()
+            })
+            .expect("list should succeed");
+
+        assert_eq!(page.total, 0);
+    }
+
+    #[test]
+    fn lists_available_pokedexes() {
+        let repository = repository();
+        assert!(repository.list_pokedexes().expect("list").is_empty());
+
+        seed_pokedex(&repository);
+        let pokedexes = repository.list_pokedexes().expect("list");
+
+        assert_eq!(pokedexes.len(), 1);
+        assert_eq!(pokedexes[0].slug, "toy");
+        assert_eq!(pokedexes[0].entry_count, 3);
+    }
+
     #[test]
     fn empty_query_lists_every_species_in_dex_order() {
         let repository = repository();

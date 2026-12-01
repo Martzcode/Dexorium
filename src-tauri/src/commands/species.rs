@@ -1,4 +1,6 @@
-use pdx_domain::{PokemonDetail, SpeciesDetail, SpeciesListQuery, SpeciesPage, SpeciesSummary};
+use pdx_domain::{
+    PokedexSummary, PokemonDetail, SpeciesDetail, SpeciesListQuery, SpeciesPage, SpeciesSummary,
+};
 use tauri::State;
 
 use crate::state::AppState;
@@ -52,4 +54,22 @@ pub fn get_species(
 ) -> Result<Option<SpeciesDetail>, String> {
     let repository = state.species()?;
     pdx_app::species_detail(&*repository, id, &lang)
+}
+
+/// Lists the regional Pokédex available for browsing, empty when the dataset has none.
+#[tauri::command]
+pub fn list_pokedexes(state: State<'_, AppState>) -> Result<Vec<PokedexSummary>, String> {
+    let repository = state.species()?;
+    pdx_app::list_pokedexes(&*repository)
+}
+
+/// Returns the entry number of a species in a regional Pokédex, `null` when absent.
+#[tauri::command]
+pub fn get_regional_number(
+    state: State<'_, AppState>,
+    species_id: i64,
+    pokedex: String,
+) -> Result<Option<u16>, String> {
+    let repository = state.species()?;
+    pdx_app::regional_number(&*repository, species_id, &pokedex)
 }

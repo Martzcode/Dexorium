@@ -1,4 +1,6 @@
-use pdx_domain::{PokemonDetail, SpeciesDetail, SpeciesListQuery, SpeciesPage, SpeciesSummary};
+use pdx_domain::{
+    PokedexSummary, PokemonDetail, SpeciesDetail, SpeciesListQuery, SpeciesPage, SpeciesSummary,
+};
 
 /// Persistence port consumed by Pokédex use cases.
 ///
@@ -25,6 +27,18 @@ pub trait SpeciesRepository {
         lang: &str,
         generation: Option<u16>,
     ) -> Result<Option<PokemonDetail>, String>;
+
+    /// Returns the entry number of a species in a regional Pokédex, `None` when absent.
+    fn regional_number(&self, _species_id: i64, _pokedex: &str) -> Result<Option<u16>, String> {
+        Ok(None)
+    }
+
+    /// Lists the regional Pokédex available in the reference dataset.
+    ///
+    /// Datasets without regional data answer with an empty list.
+    fn list_pokedexes(&self) -> Result<Vec<PokedexSummary>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// Default maximum number of results returned by the list endpoint.
@@ -89,6 +103,10 @@ pub fn list_species(
         .move_learned
         .map(|value| value.trim().to_lowercase())
         .filter(|value| !value.is_empty() && value.len() <= 60);
+    query.pokedex = query
+        .pokedex
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty() && value.len() <= 60);
     query.generations = sanitize_generations(query.generations);
     query.stat_ranges.truncate(MAX_STAT_RANGES);
     query.favorite_ids = query.favorite_ids.map(sanitize_ids);
@@ -100,6 +118,25 @@ pub fn list_species(
     };
 
     repository.list_species(&query)
+}
+
+/// Lists the regional Pokédex that can be used to browse species.
+pub fn list_pokedexes(repository: &dyn SpeciesRepository) -> Result<Vec<PokedexSummary>, String> {
+    repository.list_pokedexes()
+}
+
+/// Returns where a species sits in a regional Pokédex, or `None` when it is not part of it.
+pub fn regional_number(
+    repository: &dyn SpeciesRepository,
+    species_id: i64,
+    pokedex: &str,
+) -> Result<Option<u16>, String> {
+    let pokedex = pokedex.trim().to_lowercase();
+    if species_id <= 0 || pokedex.is_empty() || pokedex.len() > 60 {
+        return Ok(None);
+    }
+
+    repository.regional_number(species_id, &pokedex)
 }
 
 /// Loads the detail payload for one species.
@@ -452,6 +489,7 @@ mod tests {
                 speed: 100,
             },
             bst: 534,
+            regional_number: None,
         }
     }
 }

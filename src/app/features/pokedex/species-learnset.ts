@@ -59,6 +59,11 @@ export class SpeciesLearnset {
   private readonly languageService = inject(LanguageService);
 
   readonly formId = input.required<number>();
+  /**
+   * Version groups of the selected game, in order of preference.
+   * `null` shows every game; an empty list means the game has no moves.
+   */
+  readonly versionGroups = input<readonly string[] | null>(null);
 
   protected readonly state = signal<LoadState>('loading');
   protected readonly page = signal<LearnsetPage | null>(null);
@@ -77,6 +82,9 @@ export class SpeciesLearnset {
   private requestId = 0;
 
   protected readonly language = this.languageService.current;
+
+  /** True when a game is selected, so the page is restricted to its version groups. */
+  protected readonly restricted = computed(() => this.versionGroups() !== null);
 
   protected readonly methods = computed<readonly string[]>(() => {
     const present = new Set((this.page()?.entries ?? []).map((entry) => entry.method));
@@ -110,17 +118,12 @@ export class SpeciesLearnset {
     effect(() => {
       const formId = this.formId();
       const language = this.language();
+      this.versionGroups();
       this.selectedVersionGroup.set(null);
       this.method.set('all');
       this.search.set('');
       void this.load(formId, language, null);
     });
-  }
-
-  protected onVersionGroupChange(event: Event): void {
-    const slug = (event.target as HTMLSelectElement).value;
-    this.selectedVersionGroup.set(slug);
-    void this.load(this.formId(), this.language(), slug);
   }
 
   protected setMethod(method: string): void {
@@ -168,9 +171,31 @@ export class SpeciesLearnset {
     this.state.set('loading');
 
     try {
-      const page = await this.catalog.learnset(formId, language, versionGroup);
+      const preferred = this.versionGroups();
+      let page = await this.catalog.learnset(
+        formId,
+        language,
+        versionGroup ?? preferred?.[0] ?? null,
+      );
       if (requestId !== this.requestId) {
         return;
+      }
+
+      if (preferred !== null) {
+        const available = preferred.filter((slug) =>
+          page.versionGroups.some((group) => group.slug === slug),
+        );
+
+        if (available.length === 0) {
+          // The species has no moves in this game: show an empty list, not another game's moves.
+          page = { ...page, versionGroup: null, entries: [], total: 0 };
+        } else if (!available.includes(page.versionGroup?.slug ?? '')) {
+          // The backend fell back to the latest game; ask for the first one the game really has.
+          page = await this.catalog.learnset(formId, language, available[0]);
+          if (requestId !== this.requestId) {
+            return;
+          }
+        }
       }
 
       this.page.set(page);

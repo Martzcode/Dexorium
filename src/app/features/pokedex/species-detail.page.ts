@@ -1,6 +1,14 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import {
+  Component,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
 import { AppIcon } from '../../shared/icon/app-icon';
@@ -9,17 +17,37 @@ import { CatalogService } from '../catalog/catalog.service';
 import { CollectionService } from '../../core/collection/collection.service';
 import type { EncounterSummary } from '../catalog/catalog.models';
 import { formatDexNumber, typeBadgeClass } from './pokedex-format';
+import { SpeciesEncounters } from './species-encounters';
 import { SpeciesLearnset } from './species-learnset';
 import type {
   EvolutionStep,
   FlavorTextEntry,
   PokemonDetail,
   PokemonForm,
+  SpeciesSummary,
   TypeEffectiveness,
 } from './pokedex.models';
 import { PokedexService } from './pokedex.service';
+import { PokedexStore } from './pokedex.store';
+import { PokedexVersionSelect } from './pokedex-version-select';
+import { abilityExistsIn, gameVersion } from './pokedex-versions';
 
 type LoadState = 'loading' | 'ready' | 'notFound' | 'error';
+
+/** Target of a previous/next link. */
+interface NeighbourLink {
+  readonly id: number;
+  readonly label: string;
+  readonly name: string | null;
+}
+
+function toNeighbourLink(species: SpeciesSummary): NeighbourLink {
+  return {
+    id: species.id,
+    label: String(species.regionalNumber ?? species.nationalDexNumber),
+    name: species.name,
+  };
+}
 
 interface StatRow {
   readonly key: string;
@@ -48,7 +76,15 @@ const GENDER_KEYS: Readonly<Record<string, string>> = {
 
 @Component({
   selector: 'app-species-detail',
-  imports: [RouterLink, TranslocoPipe, AppIcon, PokemonSprite, SpeciesLearnset],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    AppIcon,
+    PokemonSprite,
+    SpeciesEncounters,
+    SpeciesLearnset,
+    PokedexVersionSelect,
+  ],
   templateUrl: './species-detail.page.html',
 })
 export class SpeciesDetailPage {
@@ -56,12 +92,41 @@ export class SpeciesDetailPage {
   private readonly pokedex = inject(PokedexService);
   private readonly catalog = inject(CatalogService);
   private readonly transloco = inject(TranslocoService);
+  private readonly router = inject(Router);
+  private readonly list = inject(PokedexStore);
 
   protected readonly collection = inject(CollectionService);
 
   protected readonly species = signal<PokemonDetail | null>(null);
   protected readonly encounters = signal<readonly EncounterSummary[]>([]);
   protected readonly state = signal<LoadState>('loading');
+
+  /** Entry number in the selected game's Pokédex; `undefined` while unknown, `null` when absent. */
+  protected readonly regionalNumber = signal<number | null | undefined>(undefined);
+
+  /** Game picked in the Pokédex list, or `null` when browsing every game. */
+  protected readonly pokedexSlug = computed(() => this.list.pokedex());
+  protected readonly game = computed(() => gameVersion(this.list.pokedex()));
+
+  /** Version groups handed to the learnset; `null` means no game filter. */
+  protected readonly learnsetGroups = computed(() => this.game()?.versionGroups ?? null);
+
+  protected readonly visibleAbilities = computed(() => {
+    const abilities = this.species()?.abilities ?? [];
+    const game = this.game();
+
+    return game
+      ? abilities.filter((ability) => abilityExistsIn(ability, game.generation))
+      : abilities;
+  });
+
+  protected readonly visibleEncounters = computed(() => {
+    const game = this.game();
+
+    return game
+      ? this.encounters().filter((entry) => game.versionGroups.includes(entry.versionGroupSlug))
+      : this.encounters();
+  });
 
   protected readonly formatDexNumber = formatDexNumber;
   protected readonly typeBadgeClass = typeBadgeClass;
@@ -104,14 +169,44 @@ export class SpeciesDetailPage {
     this.evYieldRows().reduce((total, row) => total + row.value, 0),
   );
 
-  protected readonly previousId = computed(() => {
-    const id = this.species()?.speciesId ?? 0;
-    return id > 1 ? id - 1 : null;
+  /** Position of the current species inside the list the user came from, if it is loaded. */
+  private readonly neighbours = computed(() => {
+    const id = this.species()?.speciesId;
+    if (!id) {
+      return null;
+    }
+
+    const items = this.list.items();
+    const index = items.findIndex((entry) => entry.id === id);
+
+    return index < 0
+      ? null
+      : { previous: items[index - 1] ?? null, next: items[index + 1] ?? null };
   });
 
-  protected readonly nextId = computed(() => {
+  /** True when previous/next follow the filtered or scoped list instead of the national order. */
+  protected readonly followsList = computed(
+    () => this.neighbours() !== null && (this.list.hasFilters() || this.list.sort().length > 0),
+  );
+
+  protected readonly previousLink = computed<NeighbourLink | null>(() => {
+    const context = this.neighbours();
+    if (context) {
+      return context.previous ? toNeighbourLink(context.previous) : null;
+    }
+
     const id = this.species()?.speciesId ?? 0;
-    return id > 0 ? id + 1 : null;
+    return id > 1 ? { id: id - 1, label: String(id - 1), name: null } : null;
+  });
+
+  protected readonly nextLink = computed<NeighbourLink | null>(() => {
+    const context = this.neighbours();
+    if (context) {
+      return context.next ? toNeighbourLink(context.next) : null;
+    }
+
+    const id = this.species()?.speciesId ?? 0;
+    return id > 0 ? { id: id + 1, label: String(id + 1), name: null } : null;
   });
 
   protected readonly genderSplit = computed(() => {
@@ -165,13 +260,77 @@ export class SpeciesDetailPage {
   });
 
   constructor() {
+    let lastKey = '';
     effect(() => {
       const id = Number(this.parameters().get('id'));
       const language = this.language();
+      // The chosen game changes the type chart, so it reloads the page too.
+      this.list.pokedex();
 
-      this.selectedFormId = null;
+      const key = `${id}|${language}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        this.selectedFormId = null;
+      }
+
       void this.load(id, language);
     });
+
+    // At the end of the loaded part of the list, fetch the next page so "next" keeps working.
+    effect(() => {
+      const context = this.neighbours();
+
+      if (context && !context.next && this.list.hasMore()) {
+        untracked(() => void this.list.loadMore());
+      }
+    });
+  }
+
+  /** Left/right arrows browse neighbours, Escape goes back to the list. */
+  @HostListener('window:keydown', ['$event'])
+  protected onKeydown(event: KeyboardEvent): void {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    const typing =
+      !!target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable);
+
+    if (typing) {
+      return;
+    }
+
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const link = event.key === 'ArrowLeft' ? this.previousLink() : this.nextLink();
+      if (link) {
+        event.preventDefault();
+        void this.router.navigate(['/pokedex', link.id]);
+      }
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      void this.router.navigate(['/pokedex'], { queryParams: this.list.queryParams() });
+    }
+  }
+
+  /** Query parameters that bring the list back in the state the user left it. */
+  protected listQueryParams(): Record<string, string> {
+    return this.list.queryParams();
+  }
+
+  /** Leaves the selected game so every game's data is shown again. */
+  protected showAllGames(): void {
+    this.list.setPokedex(null);
   }
 
   protected retry(): void {
@@ -425,9 +584,25 @@ export class SpeciesDetailPage {
     this.state.set('loading');
 
     try {
-      const species = await this.pokedex.pokemonDetail(id, this.selectedFormId, language, null);
+      const pokedex = this.list.pokedex();
+      const species = await this.pokedex.pokemonDetail(
+        id,
+        this.selectedFormId,
+        language,
+        gameVersion(pokedex)?.generation ?? null,
+      );
       if (requestId !== this.requestId) {
         return;
+      }
+
+      this.regionalNumber.set(undefined);
+      if (species && pokedex) {
+        this.pokedex
+          .regionalNumber(species.speciesId, pokedex)
+          .then((number) => {
+            if (requestId === this.requestId) this.regionalNumber.set(number);
+          })
+          .catch(() => {});
       }
 
       this.species.set(species);

@@ -7,6 +7,15 @@ export interface SpeciesSummary {
   readonly types: readonly string[];
   readonly stats: BaseStats;
   readonly bst: number;
+  /** Number inside the selected regional Pokédex, when one is active. */
+  readonly regionalNumber?: number | null;
+}
+
+/** Regional or game Pokédex available as a browsing scope. */
+export interface PokedexSummary {
+  readonly slug: string;
+  readonly regionSlug: string | null;
+  readonly entryCount: number;
 }
 
 /** Type filter mode, mirrored from the Rust domain. */
@@ -51,6 +60,7 @@ export interface SpeciesListQuery {
   readonly flags: SpeciesFlags;
   readonly favoritesOnly: boolean;
   readonly favoriteIds: readonly number[] | null;
+  readonly pokedex: string | null;
   readonly sort: readonly SortCriterion[];
   readonly offset: number;
   readonly limit: number;
@@ -84,6 +94,7 @@ export const DEFAULT_QUERY: Omit<SpeciesListQuery, 'lang' | 'offset' | 'limit'> 
   flags: EMPTY_FLAGS,
   favoritesOnly: false,
   favoriteIds: null,
+  pokedex: null,
   sort: [],
 };
 
@@ -154,6 +165,8 @@ export interface AbilityRef {
   readonly name: string;
   readonly slot: number;
   readonly isHidden: boolean;
+  /** Generation that introduced the ability. */
+  readonly generationId: number;
 }
 
 /** One localized Pokédex description. */

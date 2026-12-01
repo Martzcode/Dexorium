@@ -33,6 +33,8 @@ pub struct AbilityRef {
     pub name: String,
     pub slot: u8,
     pub is_hidden: bool,
+    /// Generation that introduced the ability, so a selected game can hide later ones.
+    pub generation_id: u16,
 }
 
 /// One localized Pokédex description.

@@ -16,7 +16,7 @@
                 class="flex h-[144px] flex-col justify-between rounded-xl border border-line bg-panel p-3.5 no-underline transition-colors hover:border-line-strong hover:bg-panel-muted"
                 [routerLink]="['/pokedex', species.id]"
               >
-                <div class="flex items-center gap-3 pr-16">
+                <div class="flex items-center gap-3 pr-24">
                   <app-pokemon-sprite
                     [dexNumber]="species.nationalDexNumber"
                     [name]="species.name"
@@ -25,7 +25,7 @@
                   />
                   <div class="min-w-0 flex-1">
                     <span class="font-mono text-[0.66rem] tracking-[0.08em] text-ink-muted">
-                      {{ formatDexNumber(species.nationalDexNumber) }}
+                      {{ displayNumber(species) }}
                     </span>
                     <h3
                       class="m-0 truncate text-[1rem] font-semibold tracking-[-0.01em] text-ink transition-colors group-hover:text-accent"
@@ -48,6 +48,17 @@
                 <span class="font-mono text-[0.68rem] font-semibold text-ink-soft">
                   {{ species.bst }}
                 </span>
+                <button
+                  class="grid size-7 place-items-center rounded-full border border-line bg-panel/90 transition-colors hover:border-accent/60 hover:text-accent disabled:opacity-40"
+                  type="button"
+                  [class]="compare.isSelected(species.id) ? 'text-accent' : 'text-ink-muted'"
+                  [attr.aria-label]="compareLabel(species.id) | transloco"
+                  [attr.aria-pressed]="compare.isSelected(species.id)"
+                  [disabled]="compare.isFull() && !compare.isSelected(species.id)"
+                  (click)="toggleCompare($event, species)"
+                >
+                  <app-icon name="columns-2" [size]="14" />
+                </button>
                 <button
                   class="grid size-7 place-items-center rounded-full border border-line bg-panel/90 transition-colors hover:border-amber-500/60 hover:text-amber-500 disabled:opacity-50"
                   type="button"
@@ -75,7 +86,7 @@
           @for (species of row; track species.id) {
             <div class="group relative">
               <a
-                class="flex h-[68px] items-center gap-3 rounded-lg border border-line bg-panel px-3 pr-24 no-underline transition-colors hover:border-line-strong hover:bg-panel-muted"
+                class="flex h-[68px] items-center gap-3 rounded-lg border border-line bg-panel px-3 pr-32 no-underline transition-colors hover:border-line-strong hover:bg-panel-muted"
                 [routerLink]="['/pokedex', species.id]"
               >
                 <app-pokemon-sprite
@@ -85,7 +96,7 @@
                   [size]="44"
                 />
                 <span class="w-14 font-mono text-[0.68rem] text-ink-muted">
-                  {{ formatDexNumber(species.nationalDexNumber) }}
+                  {{ displayNumber(species) }}
                 </span>
                 <span
                   class="min-w-0 flex-1 truncate text-[0.95rem] font-semibold text-ink transition-colors group-hover:text-accent"
@@ -105,6 +116,17 @@
                 <span class="w-12 text-right font-mono text-[0.72rem] font-semibold text-ink-soft">
                   {{ species.bst }}
                 </span>
+                <button
+                  class="grid size-7 place-items-center rounded-full border border-line bg-panel/90 transition-colors hover:border-accent/60 hover:text-accent disabled:opacity-40"
+                  type="button"
+                  [class]="compare.isSelected(species.id) ? 'text-accent' : 'text-ink-muted'"
+                  [attr.aria-label]="compareLabel(species.id) | transloco"
+                  [attr.aria-pressed]="compare.isSelected(species.id)"
+                  [disabled]="compare.isFull() && !compare.isSelected(species.id)"
+                  (click)="toggleCompare($event, species)"
+                >
+                  <app-icon name="columns-2" [size]="14" />
+                </button>
                 <button
                   class="grid size-7 place-items-center rounded-full border border-line bg-panel/90 transition-colors hover:border-amber-500/60 hover:text-amber-500 disabled:opacity-50"
                   type="button"
@@ -127,7 +149,7 @@
       <div class="overflow-x-auto rounded-xl border border-line">
         <div class="min-w-[800px]">
           <div
-            class="grid grid-cols-[64px_minmax(160px,1fr)_130px_repeat(6,54px)_58px_36px] items-center gap-2 border-b border-line bg-panel-muted px-3 py-2 font-mono text-[0.62rem] uppercase tracking-[0.08em] text-ink-muted"
+            class="grid grid-cols-[64px_minmax(160px,1fr)_130px_repeat(6,54px)_58px_64px] items-center gap-2 border-b border-line bg-panel-muted px-3 py-2 font-mono text-[0.62rem] uppercase tracking-[0.08em] text-ink-muted"
           >
             <button class="text-left hover:text-ink" type="button" (click)="onSort('dexNumber')">
               № {{ sortIndicator('dexNumber') }}
@@ -168,11 +190,11 @@
               @for (species of row; track species.id) {
                 <div class="relative">
                   <a
-                    class="grid h-[44px] grid-cols-[64px_minmax(160px,1fr)_130px_repeat(6,54px)_58px_36px] items-center gap-2 border-b border-line/70 px-3 text-[0.82rem] no-underline transition-colors hover:bg-panel-muted"
+                    class="grid h-[44px] grid-cols-[64px_minmax(160px,1fr)_130px_repeat(6,54px)_58px_64px] items-center gap-2 border-b border-line/70 px-3 text-[0.82rem] no-underline transition-colors hover:bg-panel-muted"
                     [routerLink]="['/pokedex', species.id]"
                   >
                     <span class="font-mono text-[0.68rem] text-ink-muted">
-                      {{ formatDexNumber(species.nationalDexNumber) }}
+                      {{ displayNumber(species) }}
                     </span>
                     <span class="flex min-w-0 items-center gap-2">
                       <app-pokemon-sprite
@@ -199,6 +221,18 @@
                     <span class="text-right font-mono font-semibold">{{ species.bst }}</span>
                     <span aria-hidden="true"></span>
                   </a>
+
+                  <button
+                    class="absolute right-8 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full transition-colors hover:text-accent disabled:opacity-40"
+                    type="button"
+                    [class]="compare.isSelected(species.id) ? 'text-accent' : 'text-ink-muted'"
+                    [attr.aria-label]="compareLabel(species.id) | transloco"
+                    [attr.aria-pressed]="compare.isSelected(species.id)"
+                    [disabled]="compare.isFull() && !compare.isSelected(species.id)"
+                    (click)="toggleCompare($event, species)"
+                  >
+                    <app-icon name="columns-2" [size]="13" />
+                  </button>
 
                   <button
                     class="absolute right-1 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full transition-colors hover:text-amber-500 disabled:opacity-50"

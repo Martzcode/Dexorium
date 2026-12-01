@@ -4,21 +4,11 @@
       {{ 'pokedex.learnset.title' | transloco }}
     </h2>
 
-    @if (page()?.versionGroups?.length) {
-      <label class="flex items-center gap-2 text-[0.72rem] text-ink-muted">
-        <span>{{ 'pokedex.learnset.versionGroup' | transloco }}</span>
-        <select
-          class="max-w-[220px] rounded-lg border border-line bg-panel-muted/40 px-2.5 py-1.5 text-sm text-ink outline-none focus:border-accent"
-          (change)="onVersionGroupChange($event)"
-        >
-          @for (group of page()?.versionGroups ?? []; track group.id) {
-            <option [value]="group.slug" [selected]="group.slug === (selectedVersionGroup() ?? '')">
-              {{ 'pokedex.learnset.generation' | transloco: { number: group.generationId } }} ·
-              {{ versionGroupName(group.slug) }}
-            </option>
-          }
-        </select>
-      </label>
+    @if (page()?.versionGroup; as group) {
+      <p class="m-0 font-mono text-[0.68rem] text-ink-muted">
+        {{ 'pokedex.learnset.generation' | transloco: { number: group.generationId } }} ·
+        {{ versionGroupName(group.slug) }}
+      </p>
     }
   </div>
 
@@ -49,7 +39,11 @@
 
     @case ('ready') {
       @if ((page()?.entries?.length ?? 0) === 0) {
-        <p class="mt-4 text-sm text-ink-soft">{{ 'pokedex.learnset.empty' | transloco }}</p>
+        <p class="mt-4 text-sm text-ink-soft">
+          {{
+            (restricted() ? 'pokedex.learnset.emptyInGame' : 'pokedex.learnset.empty') | transloco
+          }}
+        </p>
       } @else {
         <div class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div class="flex flex-wrap gap-1.5">

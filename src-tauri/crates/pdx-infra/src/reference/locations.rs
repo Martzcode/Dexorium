@@ -105,12 +105,13 @@ impl LocationRepository for SqliteSpeciesRepository {
                             COALESCE(tv.value, tv_en.value, gv.slug), la.slug,
                             COALESCE(tl.value, tl_en.value, l.slug), e.method_slug,
                             COALESCE(tem.value, tem_en.value, e.method_slug),
-                            e.min_level, e.max_level, e.chance, e.conditions_json
+                            e.min_level, e.max_level, e.chance, e.conditions_json, vg.slug, l.id
                        FROM encounter e
                        JOIN species s ON s.id = e.species_id
                        JOIN location_area la ON la.id = e.location_area_id
                        JOIN location l ON l.id = la.location_id
                        JOIN game_version gv ON gv.id = e.version_id
+                       JOIN version_group vg ON vg.id = gv.version_group_id
                        LEFT JOIN translation ts ON ts.entity_type='species' AND ts.entity_id=s.id AND ts.lang=?1 AND ts.field='name'
                        LEFT JOIN translation ts_en ON ts_en.entity_type='species' AND ts_en.entity_id=s.id AND ts_en.lang='en' AND ts_en.field='name'
                        LEFT JOIN translation tv ON tv.entity_type='version' AND tv.entity_id=gv.id AND tv.lang=?1 AND tv.field='name'
@@ -135,7 +136,9 @@ impl LocationRepository for SqliteSpeciesRepository {
                         species_name: row.get(2)?,
                         version_slug: row.get(4)?,
                         version_name: row.get(5)?,
+                        version_group_slug: row.get(14)?,
                         location_area_slug: row.get(6)?,
+                        location_id: row.get(15)?,
                         location_name: row.get(7)?,
                         method_slug: row.get(8)?,
                         method_name: row.get(9)?,
@@ -173,12 +176,13 @@ impl LocationRepository for SqliteSpeciesRepository {
                     COALESCE(tv.value, tv_en.value, gv.slug), la.slug,
                     COALESCE(tl.value, tl_en.value, l.slug), e.method_slug,
                     COALESCE(tem.value, tem_en.value, e.method_slug),
-                    e.min_level, e.max_level, e.chance, e.conditions_json
+                    e.min_level, e.max_level, e.chance, e.conditions_json, vg.slug, l.id
                FROM encounter e
                JOIN species s ON s.id = e.species_id
                JOIN location_area la ON la.id = e.location_area_id
                JOIN location l ON l.id = la.location_id
                JOIN game_version gv ON gv.id = e.version_id
+               JOIN version_group vg ON vg.id = gv.version_group_id
                LEFT JOIN translation ts ON ts.entity_type='species' AND ts.entity_id=s.id AND ts.lang=?1 AND ts.field='name'
                LEFT JOIN translation ts_en ON ts_en.entity_type='species' AND ts_en.entity_id=s.id AND ts_en.lang='en' AND ts_en.field='name'
                LEFT JOIN translation tv ON tv.entity_type='version' AND tv.entity_id=gv.id AND tv.lang=?1 AND tv.field='name'
@@ -203,7 +207,9 @@ impl LocationRepository for SqliteSpeciesRepository {
                     species_name: row.get(2)?,
                     version_slug: row.get(4)?,
                     version_name: row.get(5)?,
+                    version_group_slug: row.get(14)?,
                     location_area_slug: row.get(6)?,
+                    location_id: row.get(15)?,
                     location_name: row.get(7)?,
                     method_slug: row.get(8)?,
                     method_name: row.get(9)?,
