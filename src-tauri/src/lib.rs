@@ -28,6 +28,8 @@ pub fn run() {
             commands::collection::set_favorite,
             commands::dataset::get_dataset_info,
             commands::species::list_pokemon,
+            commands::species::list_pokedexes,
+            commands::species::get_regional_number,
             commands::species::get_pokemon_detail,
             commands::species::search_species,
             commands::species::get_species,

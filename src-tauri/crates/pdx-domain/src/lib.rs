@@ -30,8 +30,8 @@ pub use moves::{
 };
 pub use search::{GlobalSearchQuery, GlobalSearchResult, SearchEntityType, SearchHit};
 pub use species::{
-    BaseStats, NationalDexNumber, SortCriterion, SortDirection, SpeciesDetail, SpeciesFlags,
-    SpeciesListQuery, SpeciesPage, SpeciesSortField, SpeciesStat, SpeciesSummary, StatRange,
-    TypeMatchMode,
+    BaseStats, NationalDexNumber, PokedexSummary, SortCriterion, SortDirection, SpeciesDetail,
+    SpeciesFlags, SpeciesListQuery, SpeciesPage, SpeciesSortField, SpeciesStat, SpeciesSummary,
+    StatRange, TypeMatchMode,
 };
 pub use types::{TypeMatrix, TypeRef};

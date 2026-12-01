@@ -6,6 +6,7 @@ import { CollectionService } from '../../core/collection/collection.service';
 import { invokeCommand, isTauriRuntime } from '../../core/ipc/tauri-ipc';
 import type {
   FixtureSpecies,
+  PokedexSummary,
   PokemonDetail,
   SpeciesDetail,
   SpeciesListQuery,
@@ -40,6 +41,24 @@ export class PokedexService {
       : null;
 
     return listFixture(await this.fixtureSpecies(), query, favoriteIds);
+  }
+
+  /** Lists regional Pokédex; the browser preview has none, so the scope picker stays hidden. */
+  async listPokedexes(): Promise<readonly PokedexSummary[]> {
+    if (isTauriRuntime()) {
+      return invokeCommand<PokedexSummary[]>('list_pokedexes');
+    }
+
+    return [];
+  }
+
+  /** Entry number of a species in a regional Pokédex, `null` when it is not part of it. */
+  async regionalNumber(speciesId: number, pokedex: string): Promise<number | null> {
+    if (isTauriRuntime()) {
+      return invokeCommand<number | null>('get_regional_number', { speciesId, pokedex });
+    }
+
+    return null;
   }
 
   async search(query: string, lang: string, limit = DEFAULT_LIMIT): Promise<SpeciesSummary[]> {

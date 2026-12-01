@@ -1,0 +1,15 @@
+@if (store.pokedexes().length > 0) {
+  <select
+    class="max-w-[240px] rounded-lg border border-line bg-panel px-2.5 py-2 text-sm text-ink outline-none focus:border-accent"
+    [attr.aria-label]="'pokedex.scope.label' | transloco"
+    [value]="store.pokedex() ?? ''"
+    (change)="onChange($event)"
+  >
+    <option value="">{{ 'pokedex.scope.national' | transloco }}</option>
+    @for (dex of store.pokedexes(); track dex.slug) {
+      <option [value]="dex.slug" [selected]="store.pokedex() === dex.slug">
+        {{ label(dex.slug) }} ({{ dex.entryCount }})
+      </option>
+    }
+  </select>
+}

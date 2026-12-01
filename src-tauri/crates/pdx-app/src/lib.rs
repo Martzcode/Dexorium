@@ -34,6 +34,7 @@ pub use search::{
 };
 pub use species::{
     DEFAULT_PAGE_SIZE, DEFAULT_SEARCH_LIMIT, LATEST_GENERATION, MAX_PAGE_SIZE, MAX_SEARCH_LIMIT,
-    SpeciesRepository, list_species, pokemon_detail, search_species, species_detail,
+    SpeciesRepository, list_pokedexes, list_species, pokemon_detail, regional_number,
+    search_species, species_detail,
 };
 pub use types::{LATEST_TYPE_GENERATION, TypeRepository, type_matrix};

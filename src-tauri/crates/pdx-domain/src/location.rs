@@ -26,7 +26,11 @@ pub struct EncounterSummary {
     pub species_name: String,
     pub version_slug: String,
     pub version_name: String,
+    /// Version group of the game, used to filter encounters by selected game.
+    pub version_group_slug: String,
     pub location_area_slug: String,
+    /// Identifier of the location, used to link to its page.
+    pub location_id: i64,
     pub location_name: String,
     pub method_slug: String,
     pub method_name: String,

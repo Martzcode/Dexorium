@@ -1,10 +1,13 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 
 import { AppIcon } from '../../shared/icon/app-icon';
 import { typeBadgeClass } from './pokedex-format';
+import { type FilterOption, PokedexFilterLabels } from './pokedex-filter-labels.service';
+import { PokedexSuggestField } from './pokedex-suggest-field';
 import { PokedexStore } from './pokedex.store';
-import type { SpeciesFlags, SpeciesSortField, SpeciesStat } from './pokedex.models';
+import type { SpeciesFlags, SpeciesStat, TypeMatchMode } from './pokedex.models';
 
 const TYPES = [
   'normal',
@@ -47,6 +50,8 @@ const EGG_GROUPS = [
   'no-eggs',
 ] as const;
 
+const TYPE_MATCH_MODES: readonly TypeMatchMode[] = ['any', 'exact', 'mono'];
+
 interface StatFilter {
   readonly stat: SpeciesStat;
   readonly labelKey: string;
@@ -63,39 +68,159 @@ const STAT_FILTERS: readonly StatFilter[] = [
   { stat: 'bst', labelKey: 'pokedex.stats.bst', max: 1_200 },
 ];
 
+const FLAG_LABELS: Readonly<Record<keyof SpeciesFlags, string>> = {
+  legendary: 'pokedex.detail.legendary',
+  mythical: 'pokedex.detail.mythical',
+  baby: 'pokedex.filters.baby',
+  ultraBeast: 'pokedex.filters.ultraBeast',
+};
+
+/**
+ * One removable chip describing an applied filter.
+ *
+ * The label is split into a translation key (rendered through the transloco
+ * pipe, so it follows the language) and an optional literal suffix.
+ */
+interface ActiveChip {
+  readonly id: string;
+  readonly labelKey: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+  readonly text: string | null;
+  readonly remove: () => void;
+}
+
+/** Applied-filter chips and the collapsible filter panel of the Pokédex list. */
 @Component({
   selector: 'app-pokedex-filters',
-  imports: [TranslocoPipe, AppIcon],
+  imports: [TranslocoPipe, AppIcon, PokedexSuggestField],
   templateUrl: './pokedex-filters.html',
 })
 export class PokedexFilters {
   protected readonly store = inject(PokedexStore);
-  protected readonly presetName = signal('');
+  private readonly labels = inject(PokedexFilterLabels);
+  private readonly transloco = inject(TranslocoService);
+  private readonly language = toSignal(this.transloco.langChanges$, {
+    initialValue: this.transloco.getActiveLang(),
+  });
+
+  /** Whether the filter panel is expanded; the chips are always shown. */
+  readonly open = input(false);
 
   protected readonly types = TYPES;
   protected readonly generations = GENERATIONS;
   protected readonly eggGroups = EGG_GROUPS;
   protected readonly statFilters = STAT_FILTERS;
+  protected readonly typeMatchModes = TYPE_MATCH_MODES;
   protected readonly typeBadgeClass = typeBadgeClass;
   protected readonly flagFilters: readonly { key: keyof SpeciesFlags; label: string }[] = [
-    { key: 'legendary', label: 'pokedex.detail.legendary' },
-    { key: 'mythical', label: 'pokedex.detail.mythical' },
-    { key: 'baby', label: 'pokedex.filters.baby' },
-    { key: 'ultraBeast', label: 'pokedex.filters.ultraBeast' },
+    { key: 'legendary', label: FLAG_LABELS.legendary },
+    { key: 'mythical', label: FLAG_LABELS.mythical },
+    { key: 'baby', label: FLAG_LABELS.baby },
+    { key: 'ultraBeast', label: FLAG_LABELS.ultraBeast },
   ];
 
-  protected readonly activeCount = computed(
-    () =>
-      this.store.types().length +
-      this.store.eggGroups().length +
-      this.store.generations().length +
-      this.store.statRanges().length +
-      (this.store.flags().legendary ? 1 : 0) +
-      (this.store.flags().mythical ? 1 : 0) +
-      (this.store.flags().baby ? 1 : 0) +
-      (this.store.flags().ultraBeast ? 1 : 0) +
-      (this.store.favoritesOnly() ? 1 : 0),
-  );
+  protected readonly queryLanguage = signal('');
+
+  /** Every applied filter as a removable chip, in the order of the panel sections. */
+  protected readonly chips = computed<readonly ActiveChip[]>(() => {
+    const store = this.store;
+    const chips: ActiveChip[] = [];
+
+    for (const type of store.types()) {
+      chips.push({
+        id: `type:${type}`,
+        labelKey: `pokedex.types.${type}`,
+        text: null,
+        remove: () => store.toggleType(type),
+      });
+    }
+
+    if (store.types().length > 0 && store.typeMatch() !== 'any') {
+      chips.push({
+        id: 'typeMatch',
+        labelKey: `pokedex.filters.typeMode.${store.typeMatch()}`,
+        text: null,
+        remove: () => store.setTypeMatch('any'),
+      });
+    }
+
+    for (const generation of store.generations()) {
+      chips.push({
+        id: `generation:${generation}`,
+        labelKey: 'pokedex.filters.generation',
+        params: { number: generation },
+        text: null,
+        remove: () => store.toggleGeneration(generation),
+      });
+    }
+
+    for (const flag of this.flagFilters) {
+      if (store.flags()[flag.key]) {
+        chips.push({
+          id: `flag:${flag.key}`,
+          labelKey: flag.label,
+          text: null,
+          remove: () => store.toggleFlag(flag.key),
+        });
+      }
+    }
+
+    for (const group of store.eggGroups()) {
+      chips.push({
+        id: `egg:${group}`,
+        labelKey: `pokedex.eggGroups.${group}`,
+        text: null,
+        remove: () => store.toggleEggGroup(group),
+      });
+    }
+
+    for (const ability of store.abilities()) {
+      chips.push({
+        id: `ability:${ability}`,
+        labelKey: 'pokedex.filters.ability',
+        text: this.labels.name('ability', ability, this.language()),
+        remove: () => store.toggleAbility(ability),
+      });
+    }
+
+    const move = store.moveLearned();
+    if (move !== null) {
+      chips.push({
+        id: 'move',
+        labelKey: 'pokedex.filters.moveLearned',
+        text: this.labels.name('move', move, this.language()),
+        remove: () => store.setMoveLearned(null),
+      });
+    }
+
+    for (const range of store.statRanges()) {
+      const filter = STAT_FILTERS.find((entry) => entry.stat === range.stat);
+      chips.push({
+        id: `stat:${range.stat}`,
+        labelKey: filter?.labelKey ?? 'pokedex.filters.stats',
+        text: describeRange(range.min, range.max),
+        remove: () => store.setStatRange(range.stat, null, null),
+      });
+    }
+
+    return chips;
+  });
+
+  constructor() {
+    // Slugs can come from a shared link: fetch their names so chips read in the user's language.
+    effect(() => {
+      const lang = this.language();
+      const abilities = this.store.abilities();
+      const move = this.store.moveLearned();
+
+      untracked(() => {
+        void this.labels.ensure('ability', abilities, lang);
+        if (move !== null) {
+          void this.labels.ensure('move', [move], lang);
+        }
+      });
+    });
+  }
 
   protected bounds(stat: SpeciesStat): { min: number | null; max: number | null } {
     return this.store.statRanges().find((range) => range.stat === stat) ?? { min: null, max: null };
@@ -105,30 +230,39 @@ export class PokedexFilters {
     return this.store.flags()[flag];
   }
 
-  protected setAbilityFilter(value: string): void {
-    this.store.setAbilities(
-      value
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter((entry) => entry.length > 0),
-    );
+  protected addAbility(option: FilterOption): void {
+    if (!this.store.abilities().includes(option.slug)) {
+      this.store.setAbilities([...this.store.abilities(), option.slug]);
+    }
   }
 
-  protected setMoveLearnedFilter(value: string): void {
-    this.store.setMoveLearned(value.trim() || null);
+  protected setMove(option: FilterOption): void {
+    this.store.setMoveLearned(option.slug);
   }
 
   protected toggleFlag(flag: keyof SpeciesFlags): void {
     this.store.toggleFlag(flag);
   }
 
-  protected readonly queryLanguage = signal('');
-
-  protected applyQueryLanguage(): void {
+  protected async applyQueryLanguage(): Promise<void> {
     const text = this.queryLanguage();
     const tokens = text.split(/\s+/).filter(Boolean);
+    const lang = this.language();
+
+    // `ability:` and `move:` accept a localized name or a slug; resolve them before touching the store.
+    const slugs = new Map<string, string>();
+    await Promise.all(
+      tokens.map(async (token) => {
+        const match = token.match(/^(ability|move):(.+)$/);
+        if (match) {
+          const kind = match[1] === 'ability' ? 'ability' : 'move';
+          slugs.set(token, await this.labels.resolve(kind, match[2], lang));
+        }
+      }),
+    );
+
     this.store.clearFilters();
-    let searchTerms: string[] = [];
+    const searchTerms: string[] = [];
     for (const token of tokens) {
       const match = token.match(/^(\w+):(.+)$/);
       if (match) {
@@ -151,10 +285,10 @@ export class PokedexFilters {
             this.store.toggleEggGroup(value);
             break;
           case 'ability':
-            this.store.setAbilities([value]);
+            this.store.setAbilities([slugs.get(token) ?? value]);
             break;
           case 'move':
-            this.store.setMoveLearned(value);
+            this.store.setMoveLearned(slugs.get(token) ?? value);
             break;
           default:
             searchTerms.push(token);
@@ -181,8 +315,8 @@ export class PokedexFilters {
     }
   }
 
-  protected onTypeMatchChange(value: string): void {
-    this.store.setTypeMatch(value as 'any' | 'exact' | 'mono');
+  protected onTypeMatchChange(mode: TypeMatchMode): void {
+    this.store.setTypeMatch(mode);
   }
 
   protected updateBound(stat: SpeciesStat, bound: 'min' | 'max', raw: string): void {
@@ -197,36 +331,13 @@ export class PokedexFilters {
       bound === 'max' ? value : current.max,
     );
   }
+}
 
-  protected savePreset(): void {
-    this.store.savePreset(this.presetName());
-    this.presetName.set('');
+/** Short text for a stat range: `≥ 90`, `≤ 50` or `500–600`. */
+function describeRange(min: number | null, max: number | null): string {
+  if (min !== null && max !== null) {
+    return `${min}–${max}`;
   }
 
-  protected applyPreset(raw: string): void {
-    if (raw) {
-      this.store.applyPreset(raw);
-    }
-  }
-
-  protected deletePreset(raw: string): void {
-    if (raw) {
-      this.store.deletePreset(raw);
-    }
-  }
-
-  protected onSortChange(raw: string): void {
-    if (!raw) {
-      this.store.setSort(null);
-      return;
-    }
-
-    const [field, direction] = raw.split(':') as [SpeciesSortField, 'asc' | 'desc'];
-    this.store.setSort(field, direction);
-  }
-
-  protected sortValue(): string {
-    const [criterion] = this.store.sort();
-    return criterion ? `${criterion.field}:${criterion.direction}` : '';
-  }
+  return min !== null ? `≥ ${min}` : `≤ ${max}`;
 }

@@ -13,6 +13,12 @@ export const routes: Routes = [
       import('./features/pokedex/pokedex.page').then((module) => module.PokedexPage),
   },
   {
+    path: 'pokedex/compare',
+    title: 'Comparaison — Dexorium',
+    loadComponent: () =>
+      import('./features/pokedex/species-compare.page').then((module) => module.SpeciesComparePage),
+  },
+  {
     path: 'pokedex/:id',
     title: 'Pokédex — Dexorium',
     loadComponent: () =>

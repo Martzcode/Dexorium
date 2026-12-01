@@ -276,7 +276,11 @@ export interface EncounterSummary {
   readonly speciesName: string;
   readonly versionSlug: string;
   readonly versionName: string;
+  /** Version group of the game, matched against the selected game. */
+  readonly versionGroupSlug: string;
   readonly locationAreaSlug: string;
+  /** Identifier of the location, to link to its page. */
+  readonly locationId: number;
   readonly locationName: string;
   readonly methodSlug: string;
   readonly methodName: string;
