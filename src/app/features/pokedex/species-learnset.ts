@@ -86,14 +86,6 @@ export class SpeciesLearnset {
   /** True when a game is selected, so the page is restricted to its version groups. */
   protected readonly restricted = computed(() => this.versionGroups() !== null);
 
-  /** Version groups offered by the dropdown: all of them, or only those of the selected game. */
-  protected readonly selectableGroups = computed(() => {
-    const groups = this.page()?.versionGroups ?? [];
-    const allowed = this.versionGroups();
-
-    return allowed === null ? groups : groups.filter((group) => allowed.includes(group.slug));
-  });
-
   protected readonly methods = computed<readonly string[]>(() => {
     const present = new Set((this.page()?.entries ?? []).map((entry) => entry.method));
     const ordered = METHOD_ORDER.filter((method) => present.has(method));
@@ -132,12 +124,6 @@ export class SpeciesLearnset {
       this.search.set('');
       void this.load(formId, language, null);
     });
-  }
-
-  protected onVersionGroupChange(event: Event): void {
-    const slug = (event.target as HTMLSelectElement).value;
-    this.selectedVersionGroup.set(slug);
-    void this.load(this.formId(), this.language(), slug);
   }
 
   protected setMethod(method: string): void {

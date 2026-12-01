@@ -243,7 +243,6 @@
     },
     "learnset": {
       "title": "Capacités apprises",
-      "versionGroup": "Version",
       "generation": "Gén. {{ number }}",
       "loading": "Chargement des capacités.",
       "error": "Impossible de charger les capacités.",

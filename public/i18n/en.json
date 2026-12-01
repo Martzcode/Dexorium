@@ -243,7 +243,6 @@
     },
     "learnset": {
       "title": "Learnsets",
-      "versionGroup": "Version",
       "generation": "Gen. {{ number }}",
       "loading": "Loading moves.",
       "error": "Unable to load the learnset.",

@@ -4,21 +4,11 @@
       {{ 'pokedex.learnset.title' | transloco }}
     </h2>
 
-    @if (selectableGroups().length > 0) {
-      <label class="flex items-center gap-2 text-[0.72rem] text-ink-muted">
-        <span>{{ 'pokedex.learnset.versionGroup' | transloco }}</span>
-        <select
-          class="max-w-[220px] rounded-lg border border-line bg-panel-muted/40 px-2.5 py-1.5 text-sm text-ink outline-none focus:border-accent"
-          (change)="onVersionGroupChange($event)"
-        >
-          @for (group of selectableGroups(); track group.id) {
-            <option [value]="group.slug" [selected]="group.slug === (selectedVersionGroup() ?? '')">
-              {{ 'pokedex.learnset.generation' | transloco: { number: group.generationId } }} ·
-              {{ versionGroupName(group.slug) }}
-            </option>
-          }
-        </select>
-      </label>
+    @if (page()?.versionGroup; as group) {
+      <p class="m-0 font-mono text-[0.68rem] text-ink-muted">
+        {{ 'pokedex.learnset.generation' | transloco: { number: group.generationId } }} ·
+        {{ versionGroupName(group.slug) }}
+      </p>
     }
   </div>
 
