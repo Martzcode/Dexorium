@@ -50,6 +50,12 @@ jobs:
           grep -q '<link rel="stylesheet" href="styles-' "$html"
           echo "Stylesheet is loaded eagerly."
 
+      # Tauri adds a nonce to style-src in the packaged app, which makes browsers
+      # ignore 'unsafe-inline' and blocks Angular's runtime styles (the Pokédex
+      # list then loses its scrollbar). `tauri dev` hides it, so check the config.
+      - name: Guard the packaged style CSP
+        run: node scripts/check-csp.mjs
+
   rust:
     name: Rust core
     runs-on: ubuntu-latest
