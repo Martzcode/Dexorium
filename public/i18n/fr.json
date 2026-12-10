@@ -853,7 +853,57 @@
     "growthTime": "Temps de croissance",
     "maxHarvest": "Récolte max",
     "naturalGiftPower": "Puissance don naturel",
-    "firmness": "Fermeté"
+    "firmness": "Fermeté",
+    "data": "Données",
+    "cost": "Prix",
+    "flingPower": "Puissance de Lancer",
+    "flingEffect": "Effet de Lancer",
+    "detailedEffect": "Effet détaillé",
+    "size": "Taille",
+    "naturalGift": "Don Naturel",
+    "pockets": {
+      "battle": "Combat",
+      "berries": "Baies",
+      "misc": "Divers",
+      "key": "Objets clés",
+      "mail": "Lettres",
+      "medicine": "Médicaments",
+      "pokeballs": "Poké Balls",
+      "machines": "Capsules"
+    },
+    "firmnesses": {
+      "very-soft": "Très molle",
+      "soft": "Molle",
+      "hard": "Dure",
+      "very-hard": "Très dure",
+      "super-hard": "Extrêmement dure"
+    },
+    "flavors": {
+      "title": "Saveurs",
+      "spicy": "Piquant",
+      "dry": "Sec",
+      "sweet": "Sucré",
+      "bitter": "Amer",
+      "sour": "Acide"
+    },
+    "flingEffects": {
+      "berry-effect": "Effet de la baie",
+      "herb-effect": "Effet de l'herbe",
+      "flinch": "Peur",
+      "paralyze": "Paralysie",
+      "poison": "Poison",
+      "badly-poison": "Poison grave",
+      "burn": "Brûlure"
+    },
+    "flags": {
+      "consumable": "Consommable",
+      "countable": "Empilable",
+      "holdable": "Tenable",
+      "usable-in-battle": "Utilisable en combat",
+      "usable-overworld": "Utilisable hors combat",
+      "underground": "Souterrain",
+      "holdable-active": "Activé quand tenu"
+    }
   },
   "locations": {
     "title": "Lieux",

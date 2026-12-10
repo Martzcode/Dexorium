@@ -853,7 +853,57 @@
     "growthTime": "Growth time",
     "maxHarvest": "Max harvest",
     "naturalGiftPower": "Natural gift power",
-    "firmness": "Firmness"
+    "firmness": "Firmness",
+    "data": "Data",
+    "cost": "Price",
+    "flingPower": "Fling power",
+    "flingEffect": "Fling effect",
+    "detailedEffect": "Detailed effect",
+    "size": "Size",
+    "naturalGift": "Natural Gift",
+    "pockets": {
+      "battle": "Battle",
+      "berries": "Berries",
+      "misc": "Miscellaneous",
+      "key": "Key items",
+      "mail": "Mail",
+      "medicine": "Medicine",
+      "pokeballs": "Poké Balls",
+      "machines": "Machines"
+    },
+    "firmnesses": {
+      "very-soft": "Very soft",
+      "soft": "Soft",
+      "hard": "Hard",
+      "very-hard": "Very hard",
+      "super-hard": "Super hard"
+    },
+    "flavors": {
+      "title": "Flavors",
+      "spicy": "Spicy",
+      "dry": "Dry",
+      "sweet": "Sweet",
+      "bitter": "Bitter",
+      "sour": "Sour"
+    },
+    "flingEffects": {
+      "berry-effect": "Berry effect",
+      "herb-effect": "Herb effect",
+      "flinch": "Flinch",
+      "paralyze": "Paralysis",
+      "poison": "Poison",
+      "badly-poison": "Bad poison",
+      "burn": "Burn"
+    },
+    "flags": {
+      "consumable": "Consumable",
+      "countable": "Stackable",
+      "holdable": "Holdable",
+      "usable-in-battle": "Usable in battle",
+      "usable-overworld": "Usable outside battle",
+      "underground": "Underground",
+      "holdable-active": "Active when held"
+    }
   },
   "locations": {
     "title": "Locations",
