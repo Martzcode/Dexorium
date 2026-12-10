@@ -41,7 +41,7 @@ const SPECIAL_METHODS = new Set([
 ]);
 
 /** Version groups from the oldest to the newest, so versions read in release order. */
-const VERSION_GROUP_ORDER: readonly string[] = [
+export const VERSION_GROUP_ORDER: readonly string[] = [
   'red-green-japan',
   'blue-japan',
   'red-blue',

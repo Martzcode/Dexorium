@@ -27,7 +27,7 @@ pub fn list_locations(
     repository.list_locations(
         search.map(str::trim).filter(|value| !value.is_empty()),
         super::species::normalize_language(lang),
-        limit.min(500),
+        limit.min(2000),
         offset,
     )
 }

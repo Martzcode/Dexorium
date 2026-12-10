@@ -148,7 +148,7 @@ export class CatalogService {
       return invokeCommand<LocationSummary[]>('list_locations', {
         search,
         lang,
-        limit: 200,
+        limit: 2000,
         offset: 0,
       });
     }

@@ -1,28 +1,75 @@
-<div class="mx-auto max-w-6xl px-4 py-6">
-  <h1 class="mb-4 text-2xl font-bold text-ink">{{ 'locations.title' | transloco }}</h1>
+<section class="mx-auto max-w-[1080px] px-5 py-10 sm:px-10 sm:py-14">
+  <h1 class="m-0 text-3xl font-bold text-ink">{{ 'locations.title' | transloco }}</h1>
+
   <input
-    class="mb-4 w-full rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink"
+    class="mt-5 w-full rounded-lg border border-line bg-panel px-3 py-2 text-sm text-ink"
     type="search"
     [value]="search()"
     (input)="onSearch($event)"
     [placeholder]="'locations.search' | transloco"
+    [attr.aria-label]="'locations.search' | transloco"
   />
+
   @if (state() === 'loading') {
-    <p class="text-ink-soft">{{ 'common.loading' | transloco }}</p>
+    <p class="mt-4 text-sm text-ink-soft" role="status">{{ 'common.loading' | transloco }}</p>
   } @else if (state() === 'error') {
-    <p class="text-red-500">{{ 'common.error' | transloco }}</p>
+    <p class="mt-4 text-sm text-red-500" role="alert">{{ 'common.error' | transloco }}</p>
   } @else {
-    <ul class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      @for (location of locations(); track location.id) {
-        <li class="rounded-lg border border-line bg-panel p-3">
-          <a
-            [routerLink]="['/locations', location.id]"
-            class="font-semibold text-ink hover:text-accent"
-            >{{ location.name }}</a
+    @if (regions().length > 1 || region() !== null) {
+      <div class="mt-4 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          [class]="chipClass(region() === null)"
+          [attr.aria-pressed]="region() === null"
+          (click)="setRegion(null)"
+        >
+          {{ 'locations.allRegions' | transloco }}
+        </button>
+        @for (entry of regions(); track entry.key) {
+          <button
+            type="button"
+            [class]="chipClass(region() === entry.key)"
+            [attr.aria-pressed]="region() === entry.key"
+            (click)="setRegion(entry.key)"
           >
-          <div class="text-xs text-ink-soft">{{ location.regionSlug }}</div>
-        </li>
-      }
-    </ul>
+            {{ entry.label }} · {{ entry.count }}
+          </button>
+        }
+      </div>
+    }
+
+    <p class="mb-0 mt-4 font-mono text-[0.68rem] text-ink-muted" role="status">
+      {{ 'locations.count' | transloco: { count: total() } }}
+    </p>
+
+    @if (total() === 0) {
+      <div class="mt-4 rounded-xl border border-dashed border-line bg-panel/50 p-8 text-center">
+        <p class="m-0 text-ink-soft">{{ 'locations.empty' | transloco }}</p>
+      </div>
+    }
+
+    @for (group of groups(); track group.key) {
+      <section class="mt-8">
+        <h2 class="m-0 mb-3 flex items-baseline gap-3 text-lg font-semibold text-ink">
+          {{ group.label }}
+          <span class="font-mono text-[0.68rem] font-normal text-ink-muted">{{
+            group.locations.length
+          }}</span>
+        </h2>
+        <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3">
+          @for (location of group.locations; track location.id) {
+            <li>
+              <a
+                class="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2.5 font-semibold text-ink no-underline transition-colors hover:border-line-strong hover:bg-panel-muted hover:text-accent"
+                [routerLink]="['/locations', location.id]"
+              >
+                <app-icon class="text-ink-muted" name="map-pin" [size]="14" />
+                {{ location.name }}
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
   }
-</div>
+</section>
