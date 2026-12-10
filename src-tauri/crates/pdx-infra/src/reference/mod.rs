@@ -810,6 +810,154 @@ mod catalog_tests {
     }
 
     #[test]
+    fn learnset_shows_the_move_values_of_the_selected_version_group() {
+        let repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        repository
+            .connection
+            .execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 INSERT INTO version_group (id, slug, generation_id, order_index) VALUES
+                    (910, 'toy-old', 1, 910), (911, 'toy-mid', 1, 911), (912, 'toy-new', 1, 912);
+                 INSERT INTO move_ (id, slug, generation_id, type_id, damage_class, power, accuracy, pp, target_slug)
+                    VALUES (910, 'toy-bolt', 1, 1, 'special', 90, 100, 15, 'selected-pokemon');
+                 INSERT INTO form_move (form_id, move_id, version_group_id, method_slug, level)
+                    VALUES (6, 910, 910, 'machine', 0), (6, 910, 911, 'machine', 0),
+                           (6, 910, 912, 'machine', 0);
+                 -- Power was 80 before toy-mid, then 95 before toy-new; the type was 2 before toy-mid.
+                 INSERT INTO move_past_value (move_id, version_group_id, power, accuracy, pp, type_id)
+                    VALUES (910, 911, 80, NULL, NULL, 2), (910, 912, 95, NULL, 10, NULL);",
+            )
+            .expect("move should seed");
+
+        let power_in = |group: &str| {
+            let page = repository
+                .learnset(6, "en", Some(group))
+                .expect("learnset should succeed");
+            let entry = page.entries.first().expect("one move").clone();
+            (entry.power, entry.accuracy, entry.pp, entry.type_slug)
+        };
+
+        let (old_power, old_accuracy, old_pp, old_type) = power_in("toy-old");
+        let (mid_power, _, mid_pp, mid_type) = power_in("toy-mid");
+        let (new_power, new_accuracy, new_pp, new_type) = power_in("toy-new");
+
+        assert_eq!(old_power, Some(80));
+        assert_eq!(old_accuracy, Some(100));
+        assert_eq!(old_pp, Some(10));
+        assert_eq!(mid_power, Some(95));
+        assert_eq!(mid_pp, Some(10));
+        assert_eq!(new_power, Some(90));
+        assert_eq!(new_accuracy, Some(100));
+        assert_eq!(new_pp, Some(15));
+        // Only the oldest group predates the type change.
+        assert_ne!(old_type, mid_type);
+        assert_eq!(mid_type, new_type);
+    }
+
+    #[test]
+    fn pokemon_detail_applies_past_types_and_stats_for_the_requested_generation() {
+        use pdx_app::SpeciesRepository;
+
+        let repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        let current = repository
+            .pokemon_detail(6, None, "en", Some(9))
+            .expect("detail should succeed")
+            .expect("species should exist");
+        let form_id = current.form.id;
+        let current_types = current.form.types.clone();
+        let current_stats = current.form.stats;
+
+        repository
+            .connection
+            .execute_batch(&format!(
+                "PRAGMA foreign_keys = OFF;
+                 -- Normal only up to generation 5, with a lower Defense and the Special stat in gen 1.
+                 INSERT INTO form_past_type (form_id, last_generation_id, slot, type_id)
+                    VALUES ({form_id}, 5, 1, (SELECT id FROM poke_type WHERE slug = 'normal'));
+                 INSERT INTO form_past_stat (form_id, last_generation_id, stat_slug, base_value)
+                    VALUES ({form_id}, 5, 'defense', 11), ({form_id}, 1, 'special', 22);"
+            ))
+            .expect("past data should seed");
+
+        let detail = |generation: u16| {
+            repository
+                .pokemon_detail(6, None, "en", Some(generation))
+                .expect("detail should succeed")
+                .expect("species should exist")
+        };
+
+        let latest = detail(9);
+        assert_eq!(latest.form.types, current_types);
+        assert_eq!(latest.form.stats, current_stats);
+
+        let gen5 = detail(5);
+        assert_eq!(gen5.form.types, vec!["normal".to_owned()]);
+        assert_eq!(gen5.form.stats.defense, 11);
+        assert_eq!(gen5.form.stats.sp_atk, current_stats.sp_atk);
+        assert_eq!(gen5.form.bst, current.form.bst - current_stats.defense + 11);
+
+        let gen1 = detail(1);
+        assert_eq!(gen1.form.stats.defense, 11);
+        assert_eq!(gen1.form.stats.sp_atk, 22);
+        assert_eq!(gen1.form.stats.sp_def, 22);
+    }
+
+    #[test]
+    fn generated_database_reports_historical_values_per_generation() {
+        use pdx_app::SpeciesRepository;
+
+        let Some(repository) = generated_repository() else {
+            return;
+        };
+        let detail = |species: i64, generation: u16| {
+            repository
+                .pokemon_detail(species, None, "en", Some(generation))
+                .expect("detail should succeed")
+                .expect("species should exist")
+        };
+
+        // Pikachu: Defense 30 and Sp. Def 40 up to generation 5, then 40 and 50.
+        let pikachu_v = detail(25, 5);
+        let pikachu_vi = detail(25, 6);
+        assert_eq!(
+            (pikachu_v.form.stats.defense, pikachu_v.form.stats.sp_def),
+            (30, 40)
+        );
+        assert_eq!(
+            (pikachu_vi.form.stats.defense, pikachu_vi.form.stats.sp_def),
+            (40, 50)
+        );
+        assert_eq!(pikachu_v.form.bst + 20, pikachu_vi.form.bst);
+
+        // Magnemite was Electric only in generation 1, Electric/Steel afterwards.
+        assert_eq!(detail(81, 1).form.types, vec!["electric".to_owned()]);
+        assert_eq!(
+            detail(81, 2).form.types,
+            vec!["electric".to_owned(), "steel".to_owned()]
+        );
+
+        // Clefairy was Normal before the Fairy type of generation 6.
+        assert_eq!(detail(35, 5).form.types, vec!["normal".to_owned()]);
+        assert_eq!(detail(35, 6).form.types, vec!["fairy".to_owned()]);
+
+        // Thunderbolt had 95 power before Pokémon X/Y, 90 since.
+        let thunderbolt_power = |group: &str| {
+            let form_id = detail(25, 9).form.id;
+            repository
+                .learnset(form_id, "en", Some(group))
+                .expect("learnset should succeed")
+                .entries
+                .iter()
+                .find(|entry| entry.slug == "thunderbolt")
+                .and_then(|entry| entry.power)
+        };
+        assert_eq!(thunderbolt_power("black-2-white-2"), Some(95));
+        assert_eq!(thunderbolt_power("x-y"), Some(90));
+    }
+
+    #[test]
     fn item_catalogue_lists_items_with_their_pocket() {
         use pdx_app::ItemRepository;
 

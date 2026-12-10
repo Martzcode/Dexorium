@@ -279,7 +279,27 @@ struct PokemonJson {
     #[serde(default)]
     types: Vec<PokemonType>,
     #[serde(default)]
+    past_types: Vec<PokemonPastTypes>,
+    #[serde(default)]
+    past_stats: Vec<PokemonPastStats>,
+    #[serde(default)]
     moves: Vec<PokemonMove>,
+}
+
+/// Types a Pokémon had up to and including `generation`.
+#[derive(Debug, Deserialize)]
+struct PokemonPastTypes {
+    generation: Named,
+    #[serde(default)]
+    types: Vec<PokemonType>,
+}
+
+/// Stats that were different up to and including `generation`.
+#[derive(Debug, Deserialize)]
+struct PokemonPastStats {
+    generation: Named,
+    #[serde(default)]
+    stats: Vec<PokemonStat>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1355,6 +1375,18 @@ fn insert_forms(
     let mut insert_type = tx
         .prepare("INSERT INTO form_type (form_id, slot, type_id) VALUES (?1, ?2, ?3)")
         .map_err(|error| format!("cannot prepare form type insert: {error}"))?;
+    let mut insert_past_type = tx
+        .prepare(
+            "INSERT OR IGNORE INTO form_past_type (form_id, last_generation_id, slot, type_id)
+             VALUES (?1, ?2, ?3, ?4)",
+        )
+        .map_err(|error| format!("cannot prepare past type insert: {error}"))?;
+    let mut insert_past_stat = tx
+        .prepare(
+            "INSERT OR IGNORE INTO form_past_stat (form_id, last_generation_id, stat_slug, base_value)
+             VALUES (?1, ?2, ?3, ?4)",
+        )
+        .map_err(|error| format!("cannot prepare past stat insert: {error}"))?;
     let mut insert_stat = tx
         .prepare(
             "INSERT INTO form_stat (form_id, stat_slug, base_value, effort_yield)
@@ -1452,6 +1484,44 @@ fn insert_forms(
             insert_type
                 .execute(params![pokemon.id, type_.slot, type_id])
                 .map_err(|error| format!("cannot insert type for {}: {error}", pokemon.name))?;
+        }
+
+        for past in &pokemon.past_types {
+            let Some(&generation_id) = context.generations.get(&past.generation.name) else {
+                continue;
+            };
+            for type_ in &past.types {
+                let Some(&type_id) = context.types.get(&type_.type_.name) else {
+                    continue;
+                };
+                insert_past_type
+                    .execute(params![pokemon.id, generation_id, type_.slot, type_id])
+                    .map_err(|error| {
+                        format!("cannot insert past type for {}: {error}", pokemon.name)
+                    })?;
+            }
+        }
+
+        for past in &pokemon.past_stats {
+            let Some(&generation_id) = context.generations.get(&past.generation.name) else {
+                continue;
+            };
+            for stat in &past.stats {
+                // Generation I has a single Special stat that PokéAPI names `special`.
+                let slug = if stat.stat.name == "special" {
+                    Some("special")
+                } else {
+                    stat_slug(&stat.stat.name)
+                };
+                let Some(slug) = slug else {
+                    continue;
+                };
+                insert_past_stat
+                    .execute(params![pokemon.id, generation_id, slug, stat.base_stat])
+                    .map_err(|error| {
+                        format!("cannot insert past stat for {}: {error}", pokemon.name)
+                    })?;
+            }
         }
 
         let mut stats = HashMap::new();
@@ -2230,7 +2300,7 @@ fn insert_meta(
             "source_lock",
             options.source_lock.clone().unwrap_or_default(),
         ),
-        ("schema_version", "4".to_owned()),
+        ("schema_version", "5".to_owned()),
         ("langs", context.langs.join(",")),
         (
             "row_counts_json",

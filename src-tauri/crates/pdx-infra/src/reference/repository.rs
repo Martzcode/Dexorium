@@ -362,7 +362,10 @@ impl SpeciesRepository for SqliteSpeciesRepository {
             return Ok(None);
         };
 
-        let forms = load_forms(&self.connection, species_id, lang)?;
+        let mut forms = load_forms(&self.connection, species_id, lang)?;
+        if let Some(generation) = generation {
+            apply_generation(&self.connection, species_id, &mut forms, generation)?;
+        }
         let Some(form) = select_form(&forms, form_id).cloned() else {
             return Ok(None);
         };
@@ -605,6 +608,105 @@ fn load_forms(
     }
 
     Ok(forms)
+}
+
+/// Rewrites the types and base stats of every form so they match the requested generation.
+///
+/// The `form_type` and `form_stat_summary` rows hold today's values. The `form_past_*` tables
+/// keep what changed, each entry tagged with the last generation it applied to, so the entry
+/// with the smallest such generation at or after the requested one is the one in force.
+fn apply_generation(
+    connection: &Connection,
+    species_id: i64,
+    forms: &mut [FormSummary],
+    generation: u16,
+) -> Result<(), String> {
+    let mut statement = connection
+        .prepare(
+            "SELECT fpt.form_id, fpt.last_generation_id, pt.slug
+               FROM form_past_type fpt
+               JOIN poke_type pt ON pt.id = fpt.type_id
+              WHERE fpt.form_id IN (SELECT id FROM pokemon_form WHERE species_id = ?1)
+                AND fpt.last_generation_id >= ?2
+              ORDER BY fpt.form_id, fpt.last_generation_id, fpt.slot",
+        )
+        .map_err(db_error)?;
+    let rows = statement
+        .query_map(params![species_id, generation], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(db_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(db_error)?;
+
+    // Rows are ordered by generation, so the first generation seen per form wins.
+    let mut chosen: HashMap<i64, (i64, Vec<String>)> = HashMap::new();
+    for (form_id, last_generation, slug) in rows {
+        let entry = chosen
+            .entry(form_id)
+            .or_insert_with(|| (last_generation, Vec::new()));
+        if entry.0 == last_generation {
+            entry.1.push(slug);
+        }
+    }
+    for form in forms.iter_mut() {
+        if let Some((_, types)) = chosen.remove(&form.id) {
+            form.types = types;
+        }
+    }
+
+    let mut statement = connection
+        .prepare(
+            "SELECT form_id, stat_slug, base_value
+               FROM form_past_stat
+              WHERE form_id IN (SELECT id FROM pokemon_form WHERE species_id = ?1)
+                AND last_generation_id >= ?2
+              ORDER BY form_id, last_generation_id DESC",
+        )
+        .map_err(db_error)?;
+    let rows = statement
+        .query_map(params![species_id, generation], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                get_u16(row, 2)?,
+            ))
+        })
+        .map_err(db_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(db_error)?;
+
+    // Latest generation first, so the earliest applicable value is written last and wins.
+    for (form_id, stat_slug, value) in rows {
+        let Some(form) = forms.iter_mut().find(|form| form.id == form_id) else {
+            continue;
+        };
+        match stat_slug.as_str() {
+            "hp" => form.stats.hp = value,
+            "attack" => form.stats.attack = value,
+            "defense" => form.stats.defense = value,
+            "sp_atk" => form.stats.sp_atk = value,
+            "sp_def" => form.stats.sp_def = value,
+            "speed" => form.stats.speed = value,
+            // Generation I had one Special stat that later split in two.
+            "special" => {
+                form.stats.sp_atk = value;
+                form.stats.sp_def = value;
+            }
+            _ => {}
+        }
+    }
+    for form in forms.iter_mut() {
+        let stats = &form.stats;
+        form.bst =
+            stats.hp + stats.attack + stats.defense + stats.sp_atk + stats.sp_def + stats.speed;
+    }
+
+    Ok(())
 }
 
 const EFFORT_YIELD_SQL: &str = r"
@@ -1528,7 +1630,7 @@ fn seed(connection: &mut Connection, species: &[FixtureSpecies]) -> Result<(), S
         ("version", "0.1.0-fixture".to_owned()),
         ("built_at", "fixture".to_owned()),
         ("source_commit", "fixture".to_owned()),
-        ("schema_version", "4".to_owned()),
+        ("schema_version", "5".to_owned()),
         ("checksum", "fixture".to_owned()),
         (
             "row_counts_json",
@@ -1747,7 +1849,7 @@ pub(crate) fn db_error(error: rusqlite::Error) -> String {
 }
 
 /// Schema version written by `pdx-dataset` and understood by this build.
-const EXPECTED_SCHEMA_VERSION: &str = "4";
+const EXPECTED_SCHEMA_VERSION: &str = "5";
 
 /// Runs the read-only integrity check and validates the schema version.
 fn verify_reference(connection: &Connection) -> Result<(), String> {
