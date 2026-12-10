@@ -1,14 +1,33 @@
 use crate::state::AppState;
+use pdx_domain::SqlQueryResult;
+use std::path::Path;
 use std::process::Command;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
+
+/// Lets the WebView load images from the sprite folder the user picked.
+///
+/// The asset protocol starts with an empty scope, so nothing on disk is readable by the page
+/// until the user chooses a folder. Only that directory is opened (not its sub-folders), and
+/// only when it really is a directory.
+#[tauri::command]
+pub fn allow_sprite_folder(app: AppHandle, path: String) -> Result<(), String> {
+    let folder = Path::new(&path);
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("the sprite folder must be an existing directory".to_owned());
+    }
+
+    app.asset_protocol_scope()
+        .allow_directory(folder, false)
+        .map_err(|error| format!("unable to open the sprite folder: {error}"))
+}
 
 /// Runs a read-only SQL query against the reference database.
-#[tauri::command]
-pub fn run_sql_query(
-    state: State<'_, AppState>,
-    sql: String,
-) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-    let repository = state.species()?;
+///
+/// Declared `async` so a slow query runs on a worker thread instead of freezing the window;
+/// the repository enforces its own time limit.
+#[tauri::command(async)]
+pub fn run_sql_query(state: State<'_, AppState>, sql: String) -> Result<SqlQueryResult, String> {
+    let mut repository = state.species()?;
     repository.query_readonly(&sql)
 }
 const ALLOWED_URLS: [&str; 1] = ["https://github.com/Martzcode"];

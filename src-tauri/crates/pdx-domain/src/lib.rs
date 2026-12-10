@@ -12,6 +12,7 @@ pub mod location;
 pub mod moves;
 pub mod search;
 pub mod species;
+pub mod sql;
 pub mod types;
 
 pub use ability::{AbilityDetail, AbilityHolder, AbilityListQuery, AbilityPage, AbilitySummary};
@@ -34,4 +35,5 @@ pub use species::{
     SpeciesFlags, SpeciesListQuery, SpeciesPage, SpeciesSortField, SpeciesStat, SpeciesSummary,
     StatRange, TypeMatchMode,
 };
+pub use sql::SqlQueryResult;
 pub use types::{TypeMatrix, TypeRef};

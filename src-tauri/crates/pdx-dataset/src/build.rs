@@ -89,6 +89,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, String> {
         insert_species(&tx, staging, &mut context)?;
         resolve_evolves_from(&tx, staging, &context)?;
         insert_forms(&tx, staging, &mut context)?;
+        link_learnset_machines(&tx)?;
         insert_evolution_steps(&tx, staging, &context)?;
         insert_encounters(&tx, staging, &context)?;
         insert_pokedexes(&tx, staging, &context)?;
@@ -837,11 +838,14 @@ fn insert_type_efficacy(
 
     for generation in 1..=9_i64 {
         for attacker in 1..=18_i64 {
-            // Relations for this generation: a past override when present,
-            // otherwise the current chart.
-            let relations = past
-                .get(&generation)
-                .and_then(|by_attacker| by_attacker.get(&attacker))
+            // A past entry holds the relations up to and including its generation, so the
+            // earliest entry at or after this generation is the one in force; with none,
+            // the current chart applies.
+            let relations = (generation..=9)
+                .find_map(|last| {
+                    past.get(&last)
+                        .and_then(|by_attacker| by_attacker.get(&attacker))
+                })
                 .or_else(|| current.get(&attacker));
 
             for defender in 1..=18_i64 {
@@ -1991,6 +1995,28 @@ fn insert_machines(
         )
         .map_err(|error| format!("cannot insert machine {}: {error}", machine.item.name))?;
     }
+
+    Ok(())
+}
+
+/// Fills the TM/HM/TR label of every machine learnset row.
+///
+/// The learnset rows only know the move and the version group; the matching machine item
+/// (for example `tm24`) comes from the `machine` table. A move that has several machines in
+/// one version group keeps the lowest label so the result is stable.
+fn link_learnset_machines(tx: &rusqlite::Transaction<'_>) -> Result<(), String> {
+    tx.execute(
+        "UPDATE form_move
+            SET machine_slug = (
+                SELECT MIN(m.machine_slug)
+                  FROM machine m
+                 WHERE m.version_group_id = form_move.version_group_id
+                   AND m.move_id = form_move.move_id
+            )
+          WHERE method_slug = 'machine'",
+        [],
+    )
+    .map_err(|error| format!("cannot link learnset machines: {error}"))?;
 
     Ok(())
 }

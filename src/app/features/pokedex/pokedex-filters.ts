@@ -5,6 +5,7 @@ import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AppIcon } from '../../shared/icon/app-icon';
 import { typeBadgeClass } from './pokedex-format';
 import { type FilterOption, PokedexFilterLabels } from './pokedex-filter-labels.service';
+import { clampStatBound, parseGenerationList } from './pokedex-filter-input';
 import { PokedexSuggestField } from './pokedex-suggest-field';
 import { PokedexStore } from './pokedex.store';
 import type { SpeciesFlags, SpeciesStat, TypeMatchMode } from './pokedex.models';
@@ -263,29 +264,30 @@ export class PokedexFilters {
 
     this.store.clearFilters();
     const searchTerms: string[] = [];
+    // Each filter is collected first and applied once, so a repeated token neither toggles it
+    // off again nor replaces the previous one.
+    const types = new Set<string>();
+    const eggGroups = new Set<string>();
+    const generations = new Set<number>();
+    const abilities: string[] = [];
     for (const token of tokens) {
       const match = token.match(/^(\w+):(.+)$/);
       if (match) {
         const [, key, value] = match;
         switch (key) {
           case 'type':
-            this.store.toggleType(value);
+            types.add(value);
             break;
           case 'gen':
-            for (const part of value.split(',')) {
-              if (part.includes('-')) {
-                const [start, end] = part.split('-').map(Number);
-                for (let g = start; g <= end; g++) this.store.toggleGeneration(g);
-              } else {
-                this.store.toggleGeneration(Number(part));
-              }
+            for (const generation of parseGenerationList(value)) {
+              generations.add(generation);
             }
             break;
           case 'egg':
-            this.store.toggleEggGroup(value);
+            eggGroups.add(value);
             break;
           case 'ability':
-            this.store.setAbilities([slugs.get(token) ?? value]);
+            abilities.push(slugs.get(token) ?? value);
             break;
           case 'move':
             this.store.setMoveLearned(slugs.get(token) ?? value);
@@ -310,6 +312,12 @@ export class PokedexFilters {
         searchTerms.push(token);
       }
     }
+    types.forEach((type) => this.store.toggleType(type));
+    eggGroups.forEach((group) => this.store.toggleEggGroup(group));
+    generations.forEach((generation) => this.store.toggleGeneration(generation));
+    if (abilities.length > 0) {
+      this.store.setAbilities([...new Set(abilities)]);
+    }
     if (searchTerms.length > 0) {
       this.store.setSearch(searchTerms.join(' '));
     }
@@ -321,9 +329,7 @@ export class PokedexFilters {
 
   protected updateBound(stat: SpeciesStat, bound: 'min' | 'max', raw: string): void {
     const current = this.bounds(stat);
-    const parsed = raw.trim() === '' ? null : Number(raw);
-    const value =
-      parsed !== null && Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : null;
+    const value = raw.trim() === '' ? null : clampStatBound(Number(raw));
 
     this.store.setStatRange(
       stat,

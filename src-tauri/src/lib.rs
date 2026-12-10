@@ -33,6 +33,7 @@ pub fn run() {
             commands::species::get_pokemon_detail,
             commands::species::search_species,
             commands::species::get_species,
+            commands::system::allow_sprite_folder,
             commands::system::open_external,
             commands::system::run_sql_query,
             commands::tools::get_type_matrix,

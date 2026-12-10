@@ -507,7 +507,9 @@ export class SpeciesDetailPage {
       parts.push(translate('pokedex.detail.evolutions.trigger.beauty', { value: step.minBeauty }));
     }
     if (step.timeOfDay) {
-      parts.push(translate(`pokedex.detail.evolutions.trigger.time.${step.timeOfDay}`));
+      const timeKey = `pokedex.detail.evolutions.trigger.time.${step.timeOfDay}`;
+      const time = translate(timeKey);
+      parts.push(time === timeKey ? step.timeOfDay.replaceAll('-', ' ') : time);
     }
     if (step.gender) {
       parts.push(translate(GENDER_KEYS[step.gender] ?? 'pokedex.detail.evolutions.trigger.other'));

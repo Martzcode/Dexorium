@@ -17,6 +17,10 @@ pub trait LocationRepository {
     fn list_natures(&self, lang: &str) -> Result<Vec<NatureSummary>, String>;
 }
 
+/// Page size used when the caller asks for none, and the most a caller may ask for.
+const DEFAULT_PAGE_SIZE: u32 = 100;
+const MAX_PAGE_SIZE: u32 = 2000;
+
 pub fn list_locations(
     repository: &dyn LocationRepository,
     search: Option<&str>,
@@ -24,10 +28,18 @@ pub fn list_locations(
     limit: u32,
     offset: u32,
 ) -> Result<Vec<LocationSummary>, String> {
+    let search = search
+        .map(super::species::sanitize_query)
+        .filter(|value| !value.is_empty());
+    let limit = if limit == 0 {
+        DEFAULT_PAGE_SIZE
+    } else {
+        limit.min(MAX_PAGE_SIZE)
+    };
     repository.list_locations(
-        search.map(str::trim).filter(|value| !value.is_empty()),
+        search.as_deref(),
         super::species::normalize_language(lang),
-        limit.min(2000),
+        limit,
         offset,
     )
 }

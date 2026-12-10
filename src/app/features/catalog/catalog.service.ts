@@ -129,7 +129,7 @@ export class CatalogService {
         search,
         category,
         lang,
-        limit: 200,
+        limit: 3000,
         offset: 0,
       });
     }

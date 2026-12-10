@@ -957,6 +957,216 @@ mod catalog_tests {
         assert_eq!(thunderbolt_power("x-y"), Some(90));
     }
 
+    fn species_count(repository: &SqliteSpeciesRepository) -> i64 {
+        repository
+            .connection
+            .query_row("SELECT count(*) FROM species", [], |row| row.get(0))
+            .expect("species should be countable")
+    }
+
+    #[test]
+    fn sql_console_reads_data_and_describes_the_schema() {
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+
+        let result = repository
+            .query_readonly("SELECT slug FROM species ORDER BY slug LIMIT 3;")
+            .expect("select should work");
+        assert_eq!(result.columns, vec!["slug".to_owned()]);
+        assert_eq!(result.rows.len(), 3);
+        assert!(!result.truncated);
+
+        // A leading comment and a semicolon inside a string are both fine.
+        assert!(repository.query_readonly("-- note\nSELECT ';'").is_ok());
+        assert!(
+            repository
+                .query_readonly("PRAGMA table_info(species)")
+                .is_ok()
+        );
+        assert!(
+            repository
+                .query_readonly("SELECT name FROM pragma_table_info('species')")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn sql_console_refuses_everything_that_changes_data_or_state() {
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        let before = species_count(&repository);
+
+        for statement in [
+            "DELETE FROM species",
+            "WITH x AS (SELECT 1) DELETE FROM species",
+            "UPDATE species SET slug = 'x'",
+            "DROP TABLE species",
+            "INSERT INTO generation (id, slug) VALUES (99, 'x')",
+            "ATTACH DATABASE ':memory:' AS other",
+            "PRAGMA case_sensitive_like = 1",
+            "PRAGMA hard_heap_limit = 200000",
+            "PRAGMA writable_schema = 1",
+            "SELECT * FROM pragma_foreign_keys(0)",
+            "SELECT 1; SELECT 2",
+        ] {
+            assert!(
+                repository.query_readonly(statement).is_err(),
+                "`{statement}` should be refused"
+            );
+        }
+
+        assert_eq!(species_count(&repository), before);
+    }
+
+    #[test]
+    fn sql_console_stops_a_query_that_never_ends() {
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+
+        let started = std::time::Instant::now();
+        let error = repository
+            .query_readonly_within(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) \
+                 SELECT x FROM c WHERE x < 0",
+                std::time::Duration::from_millis(200),
+            )
+            .expect_err("the query should be interrupted");
+
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        assert!(error.contains("stopped"), "unexpected message: {error}");
+    }
+
+    #[test]
+    fn sql_console_refuses_oversized_values() {
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+
+        assert!(
+            repository
+                .query_readonly("SELECT printf('%.*c', 900000000, 'x')")
+                .is_err()
+        );
+        assert!(
+            repository
+                .query_readonly("SELECT zeroblob(900000000)")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn sql_console_flags_truncated_results() {
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+
+        let result = repository
+            .query_readonly(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) \
+                 SELECT x FROM c",
+            )
+            .expect("select should work");
+        assert_eq!(result.rows.len(), 500);
+        assert!(result.truncated);
+
+        let exact = repository
+            .query_readonly(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 500) \
+                 SELECT x FROM c",
+            )
+            .expect("select should work");
+        assert_eq!(exact.rows.len(), 500);
+        assert!(!exact.truncated);
+    }
+
+    #[test]
+    fn sql_console_leaves_the_shared_connection_untouched() {
+        use pdx_app::ItemRepository;
+
+        let mut repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        repository
+            .connection
+            .execute_batch(
+                "INSERT INTO item (id, slug, cost, is_berry) VALUES (7, 'potion', 200, 0);",
+            )
+            .expect("item should seed");
+        let length_before = repository
+            .connection
+            .limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH)
+            .expect("limit should read");
+
+        let _ = repository.query_readonly("PRAGMA case_sensitive_like = 1");
+        let _ = repository.query_readonly("SELECT zeroblob(900000000)");
+        let _ = repository.query_readonly("SELECT 1");
+
+        let length_after = repository
+            .connection
+            .limit(rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH)
+            .expect("limit should read");
+        assert_eq!(length_before, length_after);
+        // Searches stay case-insensitive and the connection accepts writes again.
+        assert_eq!(
+            repository
+                .list_items(Some("POTION"), None, "en", 10, 0)
+                .expect("search should work")
+                .len(),
+            1
+        );
+        repository
+            .connection
+            .execute_batch("UPDATE item SET cost = 1 WHERE id = 7")
+            .expect("writes should be allowed again outside the console");
+    }
+
+    #[test]
+    fn item_and_location_searches_ignore_case_and_accents() {
+        use pdx_app::{ItemRepository, LocationRepository};
+
+        let repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        repository
+            .connection
+            .execute_batch(
+                "INSERT INTO item (id, slug, cost, is_berry) VALUES
+                    (21, 'elixir', 0, 0), (22, 'x_y', 0, 0), (23, 'xzy', 0, 0);
+                 INSERT INTO location (id, slug, region_slug) VALUES (31, 'sewers', 'unova');
+                 INSERT INTO translation (entity_type, entity_id, lang, field, value) VALUES
+                    ('item', 21, 'fr', 'name', 'Élixir'),
+                    ('location', 31, 'fr', 'name', 'Égouts de Volucité');",
+            )
+            .expect("catalogue should seed");
+
+        let items = |search: &str| {
+            repository
+                .list_items(Some(search), None, "fr", 10, 0)
+                .expect("item search should work")
+                .len()
+        };
+        // Whatever the case or the accents typed, the accented name is found.
+        assert_eq!(items("Élixir"), 1);
+        assert_eq!(items("élixir"), 1);
+        assert_eq!(items("ELIXIR"), 1);
+        assert_eq!(items("lixi"), 1);
+        // The wildcards of the search text are plain characters.
+        assert_eq!(items("x_y"), 1);
+        assert_eq!(items("%"), 0);
+
+        let hits = repository
+            .search_items("élixir", "fr", 10)
+            .expect("quick item search should work");
+        assert_eq!(hits.len(), 1);
+
+        let locations = |search: &str| {
+            repository
+                .list_locations(Some(search), "fr", 10, 0)
+                .expect("location search should work")
+                .len()
+        };
+        assert_eq!(locations("Égouts"), 1);
+        assert_eq!(locations("egouts"), 1);
+        assert_eq!(locations("volucite"), 1);
+        assert_eq!(locations("zzz"), 0);
+    }
+
     #[test]
     fn item_catalogue_lists_items_with_their_pocket() {
         use pdx_app::ItemRepository;
@@ -1137,6 +1347,47 @@ mod catalog_tests {
                 .expect("detail should succeed")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn generated_database_labels_machine_moves_and_old_type_chart() {
+        let Some(repository) = generated_repository() else {
+            return;
+        };
+
+        let (machine_rows, unlabelled): (i64, i64) = repository
+            .connection
+            .query_row(
+                "SELECT COUNT(*), SUM(machine_slug IS NULL) FROM form_move WHERE method_slug = 'machine'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("machine rows should count");
+        assert!(machine_rows > 0);
+        // Only a few moves taught by machines have no machine entry in the source data.
+        assert!(
+            unlabelled * 10 < machine_rows,
+            "{unlabelled} of {machine_rows} unlabelled"
+        );
+
+        let steel_resists = |attacker: &str, generation: i64| -> i64 {
+            repository
+                .connection
+                .query_row(
+                    "SELECT te.multiplier_x100 FROM type_efficacy te
+                       JOIN poke_type a ON a.id = te.attacking_type
+                       JOIN poke_type d ON d.id = te.defending_type
+                      WHERE a.slug = ?1 AND d.slug = 'steel' AND te.generation_id = ?2",
+                    rusqlite::params![attacker, generation],
+                    |row| row.get(0),
+                )
+                .expect("efficacy should exist")
+        };
+        for generation in 2..=4 {
+            assert_eq!(steel_resists("ghost", generation), 50);
+            assert_eq!(steel_resists("dark", generation), 50);
+        }
+        assert_eq!(steel_resists("ghost", 6), 100);
     }
 
     #[test]

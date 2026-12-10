@@ -191,7 +191,8 @@
           "time": {
             "day": "During the day",
             "night": "At night",
-            "dusk": "At dusk"
+            "dusk": "At dusk",
+            "full-moon": "At full moon"
           },
           "male": "Male",
           "female": "Female",
@@ -757,6 +758,11 @@
         "double": "Super effective (×2)",
         "quadruple": "Super effective (×4)"
       }
+    },
+    "sql": {
+      "title": "SQL console",
+      "run": "Run",
+      "truncated": "Result truncated: 500 rows or 2 MB at most."
     }
   },
   "settings": {
@@ -830,6 +836,12 @@
       "title": "About",
       "developer": "Developed by",
       "openSource": "Open-source project under the AGPL-3.0 licence. Source code and releases are published on GitHub."
+    },
+    "backup": {
+      "title": "Backup",
+      "description": "Export or import your preferences (theme, language, sprite folder, filters) as a JSON file. Favourites and teams are not included.",
+      "export": "Export",
+      "import": "Import"
     }
   },
   "palette": {
@@ -909,7 +921,9 @@
       "usable-overworld": "Usable outside battle",
       "underground": "Underground",
       "holdable-active": "Active when held"
-    }
+    },
+    "count": "{{ shown }} of {{ total }} items",
+    "showMore": "Show {{ count }} more"
   },
   "locations": {
     "title": "Locations",

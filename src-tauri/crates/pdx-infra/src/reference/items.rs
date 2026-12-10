@@ -35,8 +35,11 @@ impl ItemRepository for SqliteSpeciesRepository {
             params.push(rusqlite::types::Value::Text(category.to_owned()));
         }
         if let Some(search) = search {
-            sql.push_str(" AND (COALESCE(t.value, t_en.value, i.slug) LIKE ? OR i.slug LIKE ?)");
-            let needle = format!("%{}%", search.to_lowercase());
+            sql.push_str(
+                " AND (fold(COALESCE(t.value, t_en.value, i.slug)) LIKE ? ESCAPE '\\'
+                       OR i.slug LIKE ? ESCAPE '\\')",
+            );
+            let needle = super::repository::folded_like_pattern(search);
             params.push(rusqlite::types::Value::Text(needle.clone()));
             params.push(rusqlite::types::Value::Text(needle));
         }
@@ -212,11 +215,11 @@ impl ItemRepository for SqliteSpeciesRepository {
                LEFT JOIN item_category ic ON ic.id = i.category_id
                LEFT JOIN translation t ON t.entity_type='item' AND t.entity_id=i.id AND t.lang=?1 AND t.field='name'
                LEFT JOIN translation t_en ON t_en.entity_type='item' AND t_en.entity_id=i.id AND t_en.lang='en' AND t_en.field='name'
-              WHERE COALESCE(t.value, t_en.value, i.slug) LIKE ?2
+              WHERE fold(COALESCE(t.value, t_en.value, i.slug)) LIKE ?2 ESCAPE '\\'
               ORDER BY name
               LIMIT ?3",
         ).map_err(super::repository::db_error)?;
-        let needle = format!("%{}%", query);
+        let needle = super::repository::folded_like_pattern(query);
         let rows = statement
             .query_map(params![lang, needle, limit as i64], |row| {
                 Ok(ItemSummary {
