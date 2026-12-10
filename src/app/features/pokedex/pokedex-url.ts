@@ -6,6 +6,7 @@ import type {
   StatRange,
   TypeMatchMode,
 } from './pokedex.models';
+import { parseStatBound } from './pokedex-filter-input';
 
 export type PokedexViewKey = 'grid' | 'list' | 'table';
 
@@ -116,11 +117,11 @@ function parseStatRanges(raw: string): StatRange[] {
   for (const chunk of raw.split(',')) {
     const [stat, min, max] = chunk.split(':');
     const known = STATS.find((entry) => entry === stat);
-    const lower = min ? Number(min) : null;
-    const upper = max ? Number(max) : null;
+    const lower = parseStatBound(min);
+    const upper = parseStatBound(max);
 
-    if (!known || (lower !== null && !Number.isFinite(lower))) continue;
-    if (upper !== null && !Number.isFinite(upper)) continue;
+    // A bound the backend cannot take (negative, fractional, huge) drops the whole range.
+    if (!known || lower === undefined || upper === undefined) continue;
     if (lower === null && upper === null) continue;
 
     ranges.push({ stat: known, min: lower, max: upper });

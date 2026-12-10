@@ -191,7 +191,8 @@
           "time": {
             "day": "During the day",
             "night": "At night",
-            "dusk": "At dusk"
+            "dusk": "At dusk",
+            "full-moon": "At full moon"
           },
           "male": "Male",
           "female": "Female",
@@ -607,7 +608,13 @@
       "machine": "TM/HM",
       "egg": "Egg",
       "tutor": "Tutor",
-      "other": "Other"
+      "other": "Other",
+      "train": "Training",
+      "form-change": "Form change",
+      "light-ball-egg": "Egg (Light Ball)",
+      "stadium-surfing-pikachu": "Surfing Pikachu (Stadium)",
+      "xd-purification": "Purification (XD)",
+      "zygarde-cube": "Zygarde Cube"
     },
     "columns": {
       "name": "Move",
@@ -751,6 +758,11 @@
         "double": "Super effective (×2)",
         "quadruple": "Super effective (×4)"
       }
+    },
+    "sql": {
+      "title": "SQL console",
+      "run": "Run",
+      "truncated": "Result truncated: 500 rows or 2 MB at most."
     }
   },
   "settings": {
@@ -824,6 +836,12 @@
       "title": "About",
       "developer": "Developed by",
       "openSource": "Open-source project under the AGPL-3.0 licence. Source code and releases are published on GitHub."
+    },
+    "backup": {
+      "title": "Backup",
+      "description": "Export or import your preferences (theme, language, sprite folder, filters) as a JSON file. Favourites and teams are not included.",
+      "export": "Export",
+      "import": "Import"
     }
   },
   "palette": {
@@ -853,7 +871,59 @@
     "growthTime": "Growth time",
     "maxHarvest": "Max harvest",
     "naturalGiftPower": "Natural gift power",
-    "firmness": "Firmness"
+    "firmness": "Firmness",
+    "data": "Data",
+    "cost": "Price",
+    "flingPower": "Fling power",
+    "flingEffect": "Fling effect",
+    "detailedEffect": "Detailed effect",
+    "size": "Size",
+    "naturalGift": "Natural Gift",
+    "pockets": {
+      "battle": "Battle",
+      "berries": "Berries",
+      "misc": "Miscellaneous",
+      "key": "Key items",
+      "mail": "Mail",
+      "medicine": "Medicine",
+      "pokeballs": "Poké Balls",
+      "machines": "Machines"
+    },
+    "firmnesses": {
+      "very-soft": "Very soft",
+      "soft": "Soft",
+      "hard": "Hard",
+      "very-hard": "Very hard",
+      "super-hard": "Super hard"
+    },
+    "flavors": {
+      "title": "Flavors",
+      "spicy": "Spicy",
+      "dry": "Dry",
+      "sweet": "Sweet",
+      "bitter": "Bitter",
+      "sour": "Sour"
+    },
+    "flingEffects": {
+      "berry-effect": "Berry effect",
+      "herb-effect": "Herb effect",
+      "flinch": "Flinch",
+      "paralyze": "Paralysis",
+      "poison": "Poison",
+      "badly-poison": "Bad poison",
+      "burn": "Burn"
+    },
+    "flags": {
+      "consumable": "Consumable",
+      "countable": "Stackable",
+      "holdable": "Holdable",
+      "usable-in-battle": "Usable in battle",
+      "usable-overworld": "Usable outside battle",
+      "underground": "Underground",
+      "holdable-active": "Active when held"
+    },
+    "count": "{{ shown }} of {{ total }} items",
+    "showMore": "Show {{ count }} more"
   },
   "locations": {
     "title": "Locations",
@@ -864,7 +934,46 @@
     "version": "Version",
     "method": "Method",
     "levels": "Levels",
-    "chance": "Chance"
+    "chance": "Chance",
+    "areaCount": "{{ count }} area(s)",
+    "gameCount": "{{ count }} game(s)",
+    "count": "{{ count }} location(s)",
+    "noEncounters": "No encounter recorded for this location.",
+    "noResults": "No encounter matches these filters.",
+    "empty": "No location matches this search.",
+    "searchSpecies": "Search a species…",
+    "game": "Game",
+    "allGames": "All games",
+    "allMethods": "All",
+    "allRegions": "All regions",
+    "sort": {
+      "label": "Sort",
+      "name": "Name",
+      "chance": "Chance",
+      "level": "Level"
+    },
+    "speciesCount": "{{ count }} species",
+    "levelShort": "Lv.",
+    "details": "Details",
+    "hideDetails": "Hide",
+    "zone": "Area",
+    "mainArea": "Main area",
+    "showMore": "Show {{ count }} more",
+    "reset": "Reset",
+    "regionOther": "Other",
+    "regions": {
+      "kanto": "Kanto",
+      "johto": "Johto",
+      "hoenn": "Hoenn",
+      "sinnoh": "Sinnoh",
+      "unova": "Unova",
+      "kalos": "Kalos",
+      "alola": "Alola",
+      "galar": "Galar",
+      "hisui": "Hisui",
+      "paldea": "Paldea",
+      "orre": "Orre"
+    }
   },
   "natures": {
     "title": "Natures",

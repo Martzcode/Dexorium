@@ -1,45 +1,151 @@
-<div class="mx-auto max-w-4xl px-4 py-6">
-  @if (state() === 'loading') {
-    <p class="text-ink-soft">{{ 'common.loading' | transloco }}</p>
-  } @else if (item(); as it) {
-    <h1 class="mb-2 text-2xl font-bold text-ink">{{ it.name }}</h1>
-    <p class="mb-4 text-sm text-ink-soft">
-      {{ it.categorySlug }} · {{ it.pocketSlug }} · {{ it.cost }}
-    </p>
-    @if (it.shortEffect) {
-      <p class="mb-4 text-ink">{{ it.shortEffect }}</p>
+<section class="mx-auto max-w-[1080px] px-5 py-10 sm:px-10 sm:py-14">
+  <nav aria-label="breadcrumb" class="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+    <a
+      class="inline-flex items-center gap-2 font-semibold text-ink-soft no-underline transition-colors hover:text-ink"
+      routerLink="/items"
+    >
+      <app-icon name="arrow-left" [size]="16" />
+      {{ 'items.title' | transloco }}
+    </a>
+    @if (item(); as it) {
+      @if (categoryLabel(); as category) {
+        <span aria-hidden="true">›</span>
+        <span>{{ category }}</span>
+      }
+      <span aria-hidden="true">›</span>
+      <span class="font-semibold text-ink" aria-current="page">{{ it.name }}</span>
     }
-    @if (it.effect) {
-      <p class="mb-4 whitespace-pre-line text-ink-soft">{{ it.effect }}</p>
+  </nav>
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="mt-8 text-sm text-ink-soft" role="status">{{ 'common.loading' | transloco }}</p>
+      <div class="mt-6 h-[240px] animate-pulse rounded-xl border border-line bg-panel/60"></div>
     }
-    @if (it.description) {
-      <p class="mb-4 whitespace-pre-line text-ink-soft">{{ it.description }}</p>
+
+    @case ('error') {
+      <p class="mt-8 text-sm text-red-500" role="alert">{{ 'common.error' | transloco }}</p>
     }
-    @if (it.berry; as b) {
-      <section class="mt-4 rounded-lg border border-line bg-panel p-4">
-        <h2 class="mb-2 font-semibold text-ink">{{ 'items.berry' | transloco }}</h2>
-        <dl class="grid grid-cols-2 gap-2 text-sm text-ink-soft">
-          <dt>{{ 'items.growthTime' | transloco }}</dt>
-          <dd>{{ b.growthTime }}</dd>
-          <dt>{{ 'items.maxHarvest' | transloco }}</dt>
-          <dd>{{ b.maxHarvest }}</dd>
-          <dt>{{ 'items.naturalGiftPower' | transloco }}</dt>
-          <dd>{{ b.naturalGiftPower }}</dd>
-          <dt>{{ 'items.firmness' | transloco }}</dt>
-          <dd>{{ b.firmnessSlug }}</dd>
-        </dl>
-      </section>
-    }
-    @if (it.flags.length > 0) {
-      <div class="mt-4 flex flex-wrap gap-1">
-        @for (flag of it.flags; track flag) {
-          <span class="rounded-full border border-line px-2 py-0.5 text-xs text-ink-soft">{{
-            flag
-          }}</span>
+
+    @default {
+      @if (item(); as it) {
+        <header class="mt-8 flex items-start gap-4">
+          <div
+            class="grid size-16 shrink-0 place-items-center rounded-xl border border-line bg-panel text-ink-soft"
+          >
+            <app-icon [name]="it.isBerry ? 'sparkles' : 'package'" [size]="30" />
+          </div>
+          <div class="min-w-0">
+            <h1 class="m-0 text-3xl font-bold text-ink">{{ it.name }}</h1>
+            <div class="mt-3 flex flex-wrap gap-2">
+              @if (pocketLabel(); as pocket) {
+                <span
+                  class="rounded-full border border-line bg-panel px-3 py-1 text-xs font-semibold text-ink"
+                  >{{ pocket }}</span
+                >
+              }
+              @if (categoryLabel(); as category) {
+                <span class="rounded-full border border-line px-3 py-1 text-xs text-ink-soft">{{
+                  category
+                }}</span>
+              }
+              @if (it.cost) {
+                <span class="rounded-full border border-line px-3 py-1 text-xs text-ink-soft"
+                  >{{ it.cost }} ₽</span
+                >
+              }
+            </div>
+          </div>
+        </header>
+
+        @if (it.shortEffect; as summary) {
+          <p class="mt-6 rounded-xl border-l-4 border-accent bg-panel px-4 py-3 text-base text-ink">
+            {{ summary }}
+          </p>
         }
-      </div>
+        @if (detailedEffect(); as effect) {
+          <details class="mt-4 rounded-xl border border-line bg-panel/60 px-4 py-3">
+            <summary class="cursor-pointer text-sm font-semibold text-ink">
+              {{ 'items.detailedEffect' | transloco }}
+            </summary>
+            <p class="mb-0 mt-3 whitespace-pre-line text-sm text-ink-soft">{{ effect }}</p>
+          </details>
+        }
+        @if (flavorText(); as text) {
+          <p class="mt-4 whitespace-pre-line text-sm italic text-ink-soft">{{ text }}</p>
+        }
+
+        <section class="mt-6 rounded-xl border border-line bg-panel p-5">
+          <h2 class="m-0 mb-3 text-lg font-semibold text-ink">{{ 'items.data' | transloco }}</h2>
+          <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt class="text-ink-soft">{{ 'items.cost' | transloco }}</dt>
+            <dd class="m-0 text-ink">{{ it.cost ? it.cost + ' ₽' : '—' }}</dd>
+            <dt class="text-ink-soft">{{ 'items.flingPower' | transloco }}</dt>
+            <dd class="m-0 text-ink">{{ it.flingPower ?? '—' }}</dd>
+            <dt class="text-ink-soft">{{ 'items.flingEffect' | transloco }}</dt>
+            <dd class="m-0 text-ink">{{ flingEffectLabel() ?? '—' }}</dd>
+          </dl>
+          @if (flagLabels().length > 0) {
+            <div class="mt-4 flex flex-wrap gap-2">
+              @for (flag of flagLabels(); track flag) {
+                <span class="rounded-full border border-line px-3 py-1 text-xs text-ink-soft">{{
+                  flag
+                }}</span>
+              }
+            </div>
+          }
+        </section>
+
+        @if (it.berry; as b) {
+          <section class="mt-6 rounded-xl border border-line bg-panel p-5">
+            <h2 class="m-0 mb-3 text-lg font-semibold text-ink">{{ 'items.berry' | transloco }}</h2>
+            <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+              <dt class="text-ink-soft">{{ 'items.growthTime' | transloco }}</dt>
+              <dd class="m-0 text-ink">{{ b.growthTime !== null ? b.growthTime + ' h' : '—' }}</dd>
+              <dt class="text-ink-soft">{{ 'items.maxHarvest' | transloco }}</dt>
+              <dd class="m-0 text-ink">{{ b.maxHarvest ?? '—' }}</dd>
+              <dt class="text-ink-soft">{{ 'items.size' | transloco }}</dt>
+              <dd class="m-0 text-ink">
+                {{ centimetres(b.size) !== null ? centimetres(b.size) + ' cm' : '—' }}
+              </dd>
+              <dt class="text-ink-soft">{{ 'items.firmness' | transloco }}</dt>
+              <dd class="m-0 text-ink">{{ firmnessLabel() ?? '—' }}</dd>
+              <dt class="text-ink-soft">{{ 'items.naturalGift' | transloco }}</dt>
+              <dd class="m-0 text-ink">
+                @if (b.naturalGiftPower !== null) {
+                  {{ naturalGiftTypeLabel() ?? '' }} · {{ b.naturalGiftPower }}
+                } @else {
+                  —
+                }
+              </dd>
+            </dl>
+
+            @if (flavorBars().length > 0) {
+              <h3 class="m-0 mb-2 mt-5 text-sm font-semibold text-ink">
+                {{ 'items.flavors.title' | transloco }}
+              </h3>
+              <ul class="m-0 grid list-none gap-2 p-0">
+                @for (bar of flavorBars(); track bar.label) {
+                  <li class="grid grid-cols-[6rem_1fr_2rem] items-center gap-3 text-sm">
+                    <span class="text-ink-soft">{{ bar.label }}</span>
+                    <span class="h-2 overflow-hidden rounded-full bg-line">
+                      <span
+                        class="block h-full rounded-full bg-accent"
+                        [style.width.%]="bar.width"
+                      ></span>
+                    </span>
+                    <span class="text-right text-ink">{{ bar.potency }}</span>
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+        }
+      } @else {
+        <div class="mt-8 rounded-xl border border-dashed border-line bg-panel/50 p-8 text-center">
+          <p class="m-0 text-ink-soft">{{ 'common.notFound' | transloco }}</p>
+        </div>
+      }
     }
-  } @else {
-    <p class="text-ink-soft">{{ 'common.notFound' | transloco }}</p>
   }
-</div>
+</section>

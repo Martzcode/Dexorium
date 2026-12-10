@@ -112,6 +112,7 @@ impl MoveRepository for SqliteSpeciesRepository {
                     .find(|group| group.slug == slug)
                     .cloned()
             })
+            .or_else(|| default_version_group(&self.connection, form_id, &version_groups))
             .or_else(|| version_groups.first().cloned());
 
         let Some(selected) = selected else {
@@ -349,11 +350,15 @@ fn map_move_detail_row(row: &Row<'_>) -> rusqlite::Result<MoveDetail> {
     })
 }
 
+/// Version groups that only list `train` moves (Pokémon Champions) are skipped when picking a
+/// default game: they carry no level-up, machine, egg or tutor data, so selecting them by default
+/// would hide the real learnset. They stay selectable explicitly.
 const LATEST_MOVE_GROUP_SQL: &str = r"
 SELECT vg.slug
 FROM form_move fm
 JOIN version_group vg ON vg.id = fm.version_group_id
 WHERE fm.move_id = ?1
+  AND fm.method_slug <> 'train'
 GROUP BY vg.id
 ORDER BY vg.order_index DESC
 LIMIT 1
@@ -457,6 +462,37 @@ fn load_learners(
     Ok((Some(version_group), learners))
 }
 
+/// Latest version group of the form that has real learnset data (not only `train` moves).
+fn default_version_group(
+    connection: &Connection,
+    form_id: i64,
+    version_groups: &[VersionGroupRef],
+) -> Option<VersionGroupRef> {
+    let slug: Option<String> = connection
+        .query_row(
+            "SELECT vg.slug
+               FROM form_move fm
+               JOIN version_group vg ON vg.id = fm.version_group_id
+              WHERE fm.form_id = ?1
+                AND fm.method_slug <> 'train'
+              GROUP BY vg.id
+              ORDER BY vg.order_index DESC
+              LIMIT 1",
+            [form_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+
+    slug.and_then(|slug| {
+        version_groups
+            .iter()
+            .find(|group| group.slug == slug)
+            .cloned()
+    })
+}
+
 fn load_version_groups(
     connection: &Connection,
     form_id: i64,
@@ -486,29 +522,46 @@ fn load_version_groups(
         .map_err(db_error)
 }
 
+/// SQL fragment for the value a move column had in the version group bound to `?2`.
+///
+/// `move_past_value` stores the values a move had *before* the version group where they
+/// changed. The first later change that touches the column therefore holds the value that was
+/// in force in the selected game; with no later change, the current value applies.
+fn past_value_sql(column: &str) -> String {
+    format!(
+        "(SELECT pv.{column}
+            FROM move_past_value pv
+            JOIN version_group pvg ON pvg.id = pv.version_group_id
+           WHERE pv.move_id = m.id
+             AND pv.{column} IS NOT NULL
+             AND pvg.order_index > (SELECT order_index FROM version_group WHERE id = ?2)
+           ORDER BY pvg.order_index ASC
+           LIMIT 1)"
+    )
+}
+
 fn load_learnset_entries(
     connection: &Connection,
     form_id: i64,
     version_group_id: i64,
     lang: &str,
 ) -> Result<Vec<LearnsetEntry>, String> {
-    let mut statement = connection
-        .prepare(
-            "SELECT m.id,
+    let sql = format!(
+        "SELECT m.id,
                     m.slug,
                     COALESCE(t.value, t_en.value, m.slug) AS name,
                     pt.slug,
                     m.damage_class,
-                    m.power,
-                    m.accuracy,
-                    m.pp,
+                    COALESCE({power}, m.power),
+                    COALESCE({accuracy}, m.accuracy),
+                    COALESCE({pp}, m.pp),
                     fm.method_slug,
                     fm.level,
                     fm.machine_slug,
                     COALESCE(ts.value, ts_en.value) AS effect_short
                FROM form_move fm
                JOIN move_ m ON m.id = fm.move_id
-               JOIN poke_type pt ON pt.id = m.type_id
+               JOIN poke_type pt ON pt.id = COALESCE({type_id}, m.type_id)
                LEFT JOIN translation t
                       ON t.entity_type = 'move'
                      AND t.entity_id = m.id
@@ -540,8 +593,12 @@ fn load_learnset_entries(
                        END,
                        fm.level,
                        name COLLATE NOCASE",
-        )
-        .map_err(db_error)?;
+        power = past_value_sql("power"),
+        accuracy = past_value_sql("accuracy"),
+        pp = past_value_sql("pp"),
+        type_id = past_value_sql("type_id"),
+    );
+    let mut statement = connection.prepare(&sql).map_err(db_error)?;
 
     statement
         .query_map(params![form_id, version_group_id, lang], |row| {

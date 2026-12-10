@@ -24,8 +24,11 @@ impl LocationRepository for SqliteSpeciesRepository {
         let mut params: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(lang.to_owned())];
         if let Some(search) = search {
-            sql.push_str(" AND (COALESCE(t.value, t_en.value, l.slug) LIKE ? OR l.slug LIKE ?)");
-            let needle = format!("%{}%", search.to_lowercase());
+            sql.push_str(
+                " AND (fold(COALESCE(t.value, t_en.value, l.slug)) LIKE ? ESCAPE '\\'
+                       OR l.slug LIKE ? ESCAPE '\\')",
+            );
+            let needle = super::repository::folded_like_pattern(search);
             params.push(rusqlite::types::Value::Text(needle.clone()));
             params.push(rusqlite::types::Value::Text(needle));
         }

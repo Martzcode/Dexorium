@@ -7,13 +7,18 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use pdx_app::SpeciesRepository;
 use pdx_domain::{
     AbilityRef, BaseStats, EvolutionStepView, FlavorTextEntry, FormSummary, PokedexSummary,
     PokemonDetail, SortCriterion, SortDirection, SpeciesDetail, SpeciesListQuery, SpeciesPage,
-    SpeciesSortField, SpeciesStat, SpeciesSummary, TypeEffectiveness, TypeMatchMode,
+    SpeciesSortField, SpeciesStat, SpeciesSummary, SqlQueryResult, TypeEffectiveness,
+    TypeMatchMode,
 };
+use rusqlite::functions::FunctionFlags;
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::limits::Limit;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params, params_from_iter};
 use serde::Deserialize;
@@ -165,6 +170,7 @@ impl SqliteSpeciesRepository {
             .execute_batch(REFERENCE_SCHEMA)
             .map_err(db_error)?;
         seed(&mut connection, &species)?;
+        register_search_functions(&connection)?;
 
         Ok(Self { connection })
     }
@@ -189,6 +195,7 @@ impl SqliteSpeciesRepository {
         .map_err(db_error)?;
 
         verify_reference(&connection)?;
+        register_search_functions(&connection)?;
 
         Ok(Self { connection })
     }
@@ -362,7 +369,10 @@ impl SpeciesRepository for SqliteSpeciesRepository {
             return Ok(None);
         };
 
-        let forms = load_forms(&self.connection, species_id, lang)?;
+        let mut forms = load_forms(&self.connection, species_id, lang)?;
+        if let Some(generation) = generation {
+            apply_generation(&self.connection, species_id, &mut forms, generation)?;
+        }
         let Some(form) = select_form(&forms, form_id).cloned() else {
             return Ok(None);
         };
@@ -605,6 +615,105 @@ fn load_forms(
     }
 
     Ok(forms)
+}
+
+/// Rewrites the types and base stats of every form so they match the requested generation.
+///
+/// The `form_type` and `form_stat_summary` rows hold today's values. The `form_past_*` tables
+/// keep what changed, each entry tagged with the last generation it applied to, so the entry
+/// with the smallest such generation at or after the requested one is the one in force.
+fn apply_generation(
+    connection: &Connection,
+    species_id: i64,
+    forms: &mut [FormSummary],
+    generation: u16,
+) -> Result<(), String> {
+    let mut statement = connection
+        .prepare(
+            "SELECT fpt.form_id, fpt.last_generation_id, pt.slug
+               FROM form_past_type fpt
+               JOIN poke_type pt ON pt.id = fpt.type_id
+              WHERE fpt.form_id IN (SELECT id FROM pokemon_form WHERE species_id = ?1)
+                AND fpt.last_generation_id >= ?2
+              ORDER BY fpt.form_id, fpt.last_generation_id, fpt.slot",
+        )
+        .map_err(db_error)?;
+    let rows = statement
+        .query_map(params![species_id, generation], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(db_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(db_error)?;
+
+    // Rows are ordered by generation, so the first generation seen per form wins.
+    let mut chosen: HashMap<i64, (i64, Vec<String>)> = HashMap::new();
+    for (form_id, last_generation, slug) in rows {
+        let entry = chosen
+            .entry(form_id)
+            .or_insert_with(|| (last_generation, Vec::new()));
+        if entry.0 == last_generation {
+            entry.1.push(slug);
+        }
+    }
+    for form in forms.iter_mut() {
+        if let Some((_, types)) = chosen.remove(&form.id) {
+            form.types = types;
+        }
+    }
+
+    let mut statement = connection
+        .prepare(
+            "SELECT form_id, stat_slug, base_value
+               FROM form_past_stat
+              WHERE form_id IN (SELECT id FROM pokemon_form WHERE species_id = ?1)
+                AND last_generation_id >= ?2
+              ORDER BY form_id, last_generation_id DESC",
+        )
+        .map_err(db_error)?;
+    let rows = statement
+        .query_map(params![species_id, generation], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                get_u16(row, 2)?,
+            ))
+        })
+        .map_err(db_error)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(db_error)?;
+
+    // Latest generation first, so the earliest applicable value is written last and wins.
+    for (form_id, stat_slug, value) in rows {
+        let Some(form) = forms.iter_mut().find(|form| form.id == form_id) else {
+            continue;
+        };
+        match stat_slug.as_str() {
+            "hp" => form.stats.hp = value,
+            "attack" => form.stats.attack = value,
+            "defense" => form.stats.defense = value,
+            "sp_atk" => form.stats.sp_atk = value,
+            "sp_def" => form.stats.sp_def = value,
+            "speed" => form.stats.speed = value,
+            // Generation I had one Special stat that later split in two.
+            "special" => {
+                form.stats.sp_atk = value;
+                form.stats.sp_def = value;
+            }
+            _ => {}
+        }
+    }
+    for form in forms.iter_mut() {
+        let stats = &form.stats;
+        form.bst =
+            stats.hp + stats.attack + stats.defense + stats.sp_atk + stats.sp_def + stats.speed;
+    }
+
+    Ok(())
 }
 
 const EFFORT_YIELD_SQL: &str = r"
@@ -1528,7 +1637,7 @@ fn seed(connection: &mut Connection, species: &[FixtureSpecies]) -> Result<(), S
         ("version", "0.1.0-fixture".to_owned()),
         ("built_at", "fixture".to_owned()),
         ("source_commit", "fixture".to_owned()),
-        ("schema_version", "4".to_owned()),
+        ("schema_version", "5".to_owned()),
         ("checksum", "fixture".to_owned()),
         (
             "row_counts_json",
@@ -1665,55 +1774,214 @@ pub(crate) fn fts_query(query: &str) -> Option<String> {
     }
 }
 
-impl SqliteSpeciesRepository {
-    /// Runs a read-only `SELECT` statement against the reference database.
-    pub fn query_readonly(&self, sql: &str) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
-        let trimmed = sql.trim();
-        if trimmed.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
-        }
-        let lower = trimmed.to_lowercase();
-        if !lower.starts_with("select")
-            && !lower.starts_with("with")
-            && !lower.starts_with("pragma")
+/// Most rows the SQL console returns.
+const SQL_ROW_LIMIT: usize = 500;
+/// Most text, in bytes, the SQL console returns across all rows.
+const SQL_OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
+/// Longest string or blob a console query may build, so `printf`/`zeroblob` cannot exhaust memory.
+const SQL_VALUE_LIMIT: i32 = 1_000_000;
+/// Longest a console query may run before it is interrupted.
+const SQL_TIME_LIMIT: Duration = Duration::from_secs(3);
+
+/// Pragmas the console may read. They only report on the schema and never change state.
+const SQL_READ_PRAGMAS: [&str; 12] = [
+    "table_info",
+    "table_xinfo",
+    "table_list",
+    "index_list",
+    "index_info",
+    "index_xinfo",
+    "foreign_key_list",
+    "database_list",
+    "collation_list",
+    "function_list",
+    "module_list",
+    "compile_options",
+];
+
+/// Lets the SQL console read data and describe the schema, and nothing else.
+fn console_authorizer(context: AuthContext<'_>) -> Authorization {
+    match context.action {
+        AuthAction::Select
+        | AuthAction::Read { .. }
+        | AuthAction::Function { .. }
+        | AuthAction::Recursive => Authorization::Allow,
+        AuthAction::Pragma { pragma_name, .. }
+            if SQL_READ_PRAGMAS
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(pragma_name)) =>
         {
-            return Err("only SELECT / WITH / PRAGMA statements are allowed".to_owned());
+            Authorization::Allow
+        }
+        _ => Authorization::Deny,
+    }
+}
+
+/// Runs `run` with the console restrictions applied to the connection.
+///
+/// The console shares its connection with every catalogue command, so the hooks and the length
+/// limit are always taken off again, whether the query succeeds or fails.
+fn with_console_restrictions<T>(
+    connection: &mut Connection,
+    time_limit: Duration,
+    run: impl FnOnce(&Connection) -> T,
+) -> Result<T, String> {
+    let previous_length_limit = connection
+        .set_limit(Limit::SQLITE_LIMIT_LENGTH, SQL_VALUE_LIMIT)
+        .map_err(db_error)?;
+    let deadline = Instant::now() + time_limit;
+
+    let installed = connection
+        .authorizer(Some(console_authorizer))
+        .and_then(|()| {
+            // Returning true interrupts the running statement.
+            connection.progress_handler(1_000, Some(move || Instant::now() >= deadline))
+        });
+    let result = match installed {
+        Ok(()) => Ok(run(connection)),
+        Err(error) => Err(db_error(error)),
+    };
+
+    // Always undo the restrictions, even when installing them only half worked.
+    let _ = connection.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    let _ = connection.progress_handler(0, None::<fn() -> bool>);
+    let _ = connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit);
+
+    result
+}
+
+impl SqliteSpeciesRepository {
+    /// Runs one read-only statement against the reference database.
+    ///
+    /// Safety does not rely on the text of the statement. SQLite itself refuses anything that
+    /// writes or changes connection state (authorizer), stops queries that run too long
+    /// (progress handler) and refuses oversized values (length limit). The result is capped in
+    /// rows and in bytes.
+    pub fn query_readonly(&mut self, sql: &str) -> Result<SqlQueryResult, String> {
+        self.query_readonly_within(sql, SQL_TIME_LIMIT)
+    }
+
+    pub(super) fn query_readonly_within(
+        &mut self,
+        sql: &str,
+        time_limit: Duration,
+    ) -> Result<SqlQueryResult, String> {
+        let statement_text = sql.trim().trim_end_matches(';').trim();
+        if statement_text.is_empty() {
+            return Ok(SqlQueryResult {
+                columns: Vec::new(),
+                rows: Vec::new(),
+                truncated: false,
+            });
         }
 
-        let cleaned = trimmed.trim_end_matches(';');
-        if cleaned.contains(';') {
-            return Err("multiple statements are not allowed".to_owned());
+        with_console_restrictions(&mut self.connection, time_limit, |connection| {
+            run_console_query(connection, statement_text, time_limit)
+        })?
+    }
+}
+
+/// Executes one statement for the console; the restrictions are already in place.
+fn run_console_query(
+    connection: &Connection,
+    statement_text: &str,
+    time_limit: Duration,
+) -> Result<SqlQueryResult, String> {
+    {
+        let started = Instant::now();
+        let describe = |error: rusqlite::Error| {
+            if started.elapsed() >= time_limit {
+                format!(
+                    "the query was stopped after {} seconds",
+                    time_limit.as_secs().max(1)
+                )
+            } else {
+                db_error(error)
+            }
+        };
+
+        // `prepare` also rejects a second statement hidden after the first one.
+        let mut statement = connection.prepare(statement_text).map_err(describe)?;
+        if !statement.readonly() {
+            return Err("only statements that do not change data are allowed".to_owned());
         }
 
-        let mut statement = self.connection.prepare(cleaned).map_err(db_error)?;
         let column_count = statement.column_count();
         let columns: Vec<String> = statement
             .column_names()
             .map(|name| name.to_owned())
             .collect();
 
-        let mut rows = statement.query([]).map_err(db_error)?;
+        let mut rows = statement.query([]).map_err(describe)?;
         let mut result_rows = Vec::new();
-        while let Some(row) = rows.next().map_err(db_error)? {
-            let mut values = Vec::with_capacity(column_count);
-            for index in 0..column_count {
-                let value: rusqlite::types::Value = row.get(index).map_err(db_error)?;
-                values.push(match value {
-                    rusqlite::types::Value::Null => String::new(),
-                    rusqlite::types::Value::Integer(number) => number.to_string(),
-                    rusqlite::types::Value::Real(number) => number.to_string(),
-                    rusqlite::types::Value::Text(text) => text,
-                    rusqlite::types::Value::Blob(bytes) => format!("<blob {} bytes>", bytes.len()),
-                });
-            }
-            result_rows.push(values);
-            if result_rows.len() >= 500 {
+        let mut output_bytes = 0_usize;
+        let mut truncated = false;
+
+        while let Some(row) = rows.next().map_err(describe)? {
+            if result_rows.len() >= SQL_ROW_LIMIT {
+                truncated = true;
                 break;
             }
+
+            let mut values = Vec::with_capacity(column_count);
+            for index in 0..column_count {
+                let value: Value = row.get(index).map_err(describe)?;
+                let text = match value {
+                    Value::Null => String::new(),
+                    Value::Integer(number) => number.to_string(),
+                    Value::Real(number) => number.to_string(),
+                    Value::Text(text) => text,
+                    Value::Blob(bytes) => format!("<blob {} bytes>", bytes.len()),
+                };
+                output_bytes += text.len();
+                values.push(text);
+            }
+
+            if output_bytes > SQL_OUTPUT_LIMIT {
+                truncated = true;
+                break;
+            }
+            result_rows.push(values);
         }
 
-        Ok((columns, result_rows))
+        Ok(SqlQueryResult {
+            columns,
+            rows: result_rows,
+            truncated,
+        })
     }
+}
+
+/// Registers the SQL functions the catalogue searches rely on.
+///
+/// `fold(text)` lowercases and strips accents like [`normalize`], so a search for "elixir"
+/// finds "Élixir" and the other way round; SQLite's own `LIKE` only ignores ASCII case.
+fn register_search_functions(connection: &Connection) -> Result<(), String> {
+    connection
+        .create_scalar_function(
+            "fold",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let text: Option<String> = context.get(0)?;
+                Ok(text.map(|value| normalize(&value)))
+            },
+        )
+        .map_err(db_error)
+}
+
+/// `LIKE` pattern matching `search` anywhere in a folded text, with the wildcards of the user's
+/// text escaped. Use it with `ESCAPE '\'` against `fold(column)`.
+pub(super) fn folded_like_pattern(search: &str) -> String {
+    let mut pattern = String::from("%");
+    for character in normalize(search).chars() {
+        if matches!(character, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern.push('%');
+    pattern
 }
 
 /// Folds accented characters and lowercases the result.
@@ -1747,7 +2015,7 @@ pub(crate) fn db_error(error: rusqlite::Error) -> String {
 }
 
 /// Schema version written by `pdx-dataset` and understood by this build.
-const EXPECTED_SCHEMA_VERSION: &str = "4";
+const EXPECTED_SCHEMA_VERSION: &str = "5";
 
 /// Runs the read-only integrity check and validates the schema version.
 fn verify_reference(connection: &Connection) -> Result<(), String> {

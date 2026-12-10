@@ -89,6 +89,7 @@ pub fn build(options: &BuildOptions) -> Result<BuildReport, String> {
         insert_species(&tx, staging, &mut context)?;
         resolve_evolves_from(&tx, staging, &context)?;
         insert_forms(&tx, staging, &mut context)?;
+        link_learnset_machines(&tx)?;
         insert_evolution_steps(&tx, staging, &context)?;
         insert_encounters(&tx, staging, &context)?;
         insert_pokedexes(&tx, staging, &context)?;
@@ -279,7 +280,27 @@ struct PokemonJson {
     #[serde(default)]
     types: Vec<PokemonType>,
     #[serde(default)]
+    past_types: Vec<PokemonPastTypes>,
+    #[serde(default)]
+    past_stats: Vec<PokemonPastStats>,
+    #[serde(default)]
     moves: Vec<PokemonMove>,
+}
+
+/// Types a Pokémon had up to and including `generation`.
+#[derive(Debug, Deserialize)]
+struct PokemonPastTypes {
+    generation: Named,
+    #[serde(default)]
+    types: Vec<PokemonType>,
+}
+
+/// Stats that were different up to and including `generation`.
+#[derive(Debug, Deserialize)]
+struct PokemonPastStats {
+    generation: Named,
+    #[serde(default)]
+    stats: Vec<PokemonStat>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -817,11 +838,14 @@ fn insert_type_efficacy(
 
     for generation in 1..=9_i64 {
         for attacker in 1..=18_i64 {
-            // Relations for this generation: a past override when present,
-            // otherwise the current chart.
-            let relations = past
-                .get(&generation)
-                .and_then(|by_attacker| by_attacker.get(&attacker))
+            // A past entry holds the relations up to and including its generation, so the
+            // earliest entry at or after this generation is the one in force; with none,
+            // the current chart applies.
+            let relations = (generation..=9)
+                .find_map(|last| {
+                    past.get(&last)
+                        .and_then(|by_attacker| by_attacker.get(&attacker))
+                })
                 .or_else(|| current.get(&attacker));
 
             for defender in 1..=18_i64 {
@@ -1355,6 +1379,18 @@ fn insert_forms(
     let mut insert_type = tx
         .prepare("INSERT INTO form_type (form_id, slot, type_id) VALUES (?1, ?2, ?3)")
         .map_err(|error| format!("cannot prepare form type insert: {error}"))?;
+    let mut insert_past_type = tx
+        .prepare(
+            "INSERT OR IGNORE INTO form_past_type (form_id, last_generation_id, slot, type_id)
+             VALUES (?1, ?2, ?3, ?4)",
+        )
+        .map_err(|error| format!("cannot prepare past type insert: {error}"))?;
+    let mut insert_past_stat = tx
+        .prepare(
+            "INSERT OR IGNORE INTO form_past_stat (form_id, last_generation_id, stat_slug, base_value)
+             VALUES (?1, ?2, ?3, ?4)",
+        )
+        .map_err(|error| format!("cannot prepare past stat insert: {error}"))?;
     let mut insert_stat = tx
         .prepare(
             "INSERT INTO form_stat (form_id, stat_slug, base_value, effort_yield)
@@ -1452,6 +1488,44 @@ fn insert_forms(
             insert_type
                 .execute(params![pokemon.id, type_.slot, type_id])
                 .map_err(|error| format!("cannot insert type for {}: {error}", pokemon.name))?;
+        }
+
+        for past in &pokemon.past_types {
+            let Some(&generation_id) = context.generations.get(&past.generation.name) else {
+                continue;
+            };
+            for type_ in &past.types {
+                let Some(&type_id) = context.types.get(&type_.type_.name) else {
+                    continue;
+                };
+                insert_past_type
+                    .execute(params![pokemon.id, generation_id, type_.slot, type_id])
+                    .map_err(|error| {
+                        format!("cannot insert past type for {}: {error}", pokemon.name)
+                    })?;
+            }
+        }
+
+        for past in &pokemon.past_stats {
+            let Some(&generation_id) = context.generations.get(&past.generation.name) else {
+                continue;
+            };
+            for stat in &past.stats {
+                // Generation I has a single Special stat that PokéAPI names `special`.
+                let slug = if stat.stat.name == "special" {
+                    Some("special")
+                } else {
+                    stat_slug(&stat.stat.name)
+                };
+                let Some(slug) = slug else {
+                    continue;
+                };
+                insert_past_stat
+                    .execute(params![pokemon.id, generation_id, slug, stat.base_stat])
+                    .map_err(|error| {
+                        format!("cannot insert past stat for {}: {error}", pokemon.name)
+                    })?;
+            }
         }
 
         let mut stats = HashMap::new();
@@ -1925,6 +1999,28 @@ fn insert_machines(
     Ok(())
 }
 
+/// Fills the TM/HM/TR label of every machine learnset row.
+///
+/// The learnset rows only know the move and the version group; the matching machine item
+/// (for example `tm24`) comes from the `machine` table. A move that has several machines in
+/// one version group keeps the lowest label so the result is stable.
+fn link_learnset_machines(tx: &rusqlite::Transaction<'_>) -> Result<(), String> {
+    tx.execute(
+        "UPDATE form_move
+            SET machine_slug = (
+                SELECT MIN(m.machine_slug)
+                  FROM machine m
+                 WHERE m.version_group_id = form_move.version_group_id
+                   AND m.move_id = form_move.move_id
+            )
+          WHERE method_slug = 'machine'",
+        [],
+    )
+    .map_err(|error| format!("cannot link learnset machines: {error}"))?;
+
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Natures, locations and encounters
 // ---------------------------------------------------------------------------
@@ -2230,7 +2326,7 @@ fn insert_meta(
             "source_lock",
             options.source_lock.clone().unwrap_or_default(),
         ),
-        ("schema_version", "4".to_owned()),
+        ("schema_version", "5".to_owned()),
         ("langs", context.langs.join(",")),
         (
             "row_counts_json",

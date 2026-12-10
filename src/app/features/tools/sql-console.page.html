@@ -16,6 +16,9 @@
   @if (error()) {
     <p class="mb-3 text-sm text-red-500">{{ error() }}</p>
   }
+  @if (truncated()) {
+    <p class="mb-3 text-sm text-ink-soft" role="status">{{ 'tools.sql.truncated' | transloco }}</p>
+  }
   @if (columns().length > 0) {
     <div class="overflow-x-auto">
       <table class="w-full text-sm">

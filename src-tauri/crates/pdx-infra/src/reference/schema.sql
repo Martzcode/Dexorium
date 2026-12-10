@@ -120,12 +120,33 @@ CREATE TABLE form_type (
 ) WITHOUT ROWID;
 CREATE INDEX idx_form_type_lookup ON form_type(type_id, form_id);
 
+-- Types a form had in earlier generations. `last_generation_id` is the last generation in
+-- which this type set applied; the current `form_type` rows apply after it.
+CREATE TABLE form_past_type (
+    form_id            INTEGER NOT NULL REFERENCES pokemon_form(id) ON DELETE CASCADE,
+    last_generation_id INTEGER NOT NULL REFERENCES generation(id),
+    slot               INTEGER NOT NULL CHECK (slot IN (1, 2)),
+    type_id            INTEGER NOT NULL REFERENCES poke_type(id),
+    PRIMARY KEY (form_id, last_generation_id, slot)
+) WITHOUT ROWID;
+
 CREATE TABLE form_stat (
     form_id      INTEGER NOT NULL REFERENCES pokemon_form(id) ON DELETE CASCADE,
     stat_slug    TEXT NOT NULL,   -- hp, attack, defense, sp_atk, sp_def, speed
     base_value   INTEGER NOT NULL,
     effort_yield INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (form_id, stat_slug)
+) WITHOUT ROWID;
+
+-- Base stats a form had in earlier generations, only for the stats that changed.
+-- `last_generation_id` is the last generation in which the value applied. Generation I
+-- stores the single Special stat under the slug `special`.
+CREATE TABLE form_past_stat (
+    form_id            INTEGER NOT NULL REFERENCES pokemon_form(id) ON DELETE CASCADE,
+    last_generation_id INTEGER NOT NULL REFERENCES generation(id),
+    stat_slug          TEXT NOT NULL,
+    base_value         INTEGER NOT NULL,
+    PRIMARY KEY (form_id, last_generation_id, stat_slug)
 ) WITHOUT ROWID;
 
 -- Denormalized copy used by list sorting and filtering (avoids 6 joins).
