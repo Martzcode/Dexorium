@@ -766,6 +766,38 @@ mod catalog_tests {
     }
 
     #[test]
+    fn item_catalogue_lists_items_with_their_pocket() {
+        use pdx_app::ItemRepository;
+
+        let repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        repository
+            .connection
+            .execute_batch(
+                "INSERT INTO item_category (id, slug, pocket_slug) VALUES (1, 'healing', 'medicine');
+                 INSERT INTO item (id, slug, category_id, cost, is_berry) VALUES (1, 'potion', 1, 200, 0);",
+            )
+            .expect("item should seed");
+
+        let items = repository
+            .list_items(None, None, "en", 10, 0)
+            .expect("item list should succeed");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].pocket_slug.as_deref(), Some("medicine"));
+
+        let detail = repository
+            .item_detail(1, "en")
+            .expect("item detail should succeed")
+            .expect("item should exist");
+        assert_eq!(detail.pocket_slug.as_deref(), Some("medicine"));
+
+        let hits = repository
+            .search_items("potion", "en", 10)
+            .expect("item search should succeed");
+        assert_eq!(hits.len(), 1);
+    }
+
+    #[test]
     fn fixture_catalogues_are_queryable_but_empty() {
         let repository =
             SqliteSpeciesRepository::from_fixture().expect("fixture database should build");

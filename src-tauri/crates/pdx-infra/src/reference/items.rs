@@ -16,7 +16,7 @@ impl ItemRepository for SqliteSpeciesRepository {
         let mut sql = String::from(
             "SELECT i.id, i.slug,
                     COALESCE(t.value, t_en.value, i.slug) AS name,
-                    ic.slug, i.pocket_slug, i.cost, i.is_berry, i.fling_power
+                    ic.slug, ic.pocket_slug, i.cost, i.is_berry, i.fling_power
                FROM item i
                LEFT JOIN item_category ic ON ic.id = i.category_id
                LEFT JOIN translation t
@@ -72,7 +72,7 @@ impl ItemRepository for SqliteSpeciesRepository {
         let row: Option<(i64, String, Option<String>, Option<String>, Option<i64>, i64, Option<i64>, Option<String>)> =
             self.connection
                 .query_row(
-                    "SELECT i.id, i.slug, ic.slug, i.pocket_slug, i.cost, i.is_berry, i.fling_power, i.fling_effect_slug
+                    "SELECT i.id, i.slug, ic.slug, ic.pocket_slug, i.cost, i.is_berry, i.fling_power, i.fling_effect_slug
                        FROM item i LEFT JOIN item_category ic ON ic.id = i.category_id WHERE i.id = ?1",
                     [id],
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?)),
@@ -207,7 +207,7 @@ impl ItemRepository for SqliteSpeciesRepository {
     ) -> Result<Vec<ItemSummary>, String> {
         let limit = limit.clamp(1, 100);
         let mut statement = self.connection.prepare(
-            "SELECT i.id, i.slug, COALESCE(t.value, t_en.value, i.slug) AS name, ic.slug, i.pocket_slug, i.cost, i.is_berry, i.fling_power
+            "SELECT i.id, i.slug, COALESCE(t.value, t_en.value, i.slug) AS name, ic.slug, ic.pocket_slug, i.cost, i.is_berry, i.fling_power
                FROM item i
                LEFT JOIN item_category ic ON ic.id = i.category_id
                LEFT JOIN translation t ON t.entity_type='item' AND t.entity_id=i.id AND t.lang=?1 AND t.field='name'
