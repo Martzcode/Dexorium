@@ -119,6 +119,9 @@ foreach ($asset in @('StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.
     Copy-Item -LiteralPath (Join-Path $iconsDirectory $asset) -Destination (Join-Path $layout "Assets/$asset")
 }
 
+Get-ChildItem -Path (Join-Path $iconsDirectory 'Square44x44Logo.targetsize-*.png') -ErrorAction SilentlyContinue |
+    Copy-Item -Destination (Join-Path $layout 'Assets')
+
 function ConvertTo-XmlText([string]$Value) {
     return [System.Security.SecurityElement]::Escape($Value)
 }

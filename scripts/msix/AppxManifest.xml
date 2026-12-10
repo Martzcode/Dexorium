@@ -41,7 +41,7 @@
       <uap:VisualElements
         DisplayName="Dexorium"
         Description="Offline-first Pokémon desktop encyclopedia"
-        BackgroundColor="transparent"
+        BackgroundColor="#161A24"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png" />
     </Application>
