@@ -607,7 +607,13 @@
       "machine": "CT/CS",
       "egg": "Œuf",
       "tutor": "Tuteur",
-      "other": "Autre"
+      "other": "Autre",
+      "train": "Entraînement",
+      "form-change": "Changement de forme",
+      "light-ball-egg": "Œuf (Balle Lumière)",
+      "stadium-surfing-pikachu": "Pikachu surfeur (Stadium)",
+      "xd-purification": "Purification (XD)",
+      "zygarde-cube": "Cube de Zygarde"
     },
     "columns": {
       "name": "Attaque",

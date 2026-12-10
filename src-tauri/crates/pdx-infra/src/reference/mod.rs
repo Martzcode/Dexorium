@@ -766,6 +766,50 @@ mod catalog_tests {
     }
 
     #[test]
+    fn default_learnset_skips_version_groups_with_only_train_moves() {
+        let repository =
+            SqliteSpeciesRepository::from_fixture().expect("fixture database should build");
+        repository
+            .connection
+            .execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 INSERT INTO version_group (id, slug, generation_id, order_index) VALUES
+                    (900, 'toy-main', 1, 900), (901, 'toy-champions', 1, 901);
+                 INSERT INTO move_ (id, slug, generation_id, type_id, damage_class, target_slug)
+                    VALUES (900, 'toy-move', 1, 1, 'status', 'user');
+                 INSERT INTO form_move (form_id, move_id, version_group_id, method_slug, level)
+                    VALUES (6, 900, 900, 'machine', 0), (6, 900, 900, 'egg', 0),
+                           (6, 900, 901, 'train', 0);",
+            )
+            .expect("learnset should seed");
+
+        let learnset = repository
+            .learnset(6, "en", None)
+            .expect("learnset should succeed");
+        assert_eq!(
+            learnset
+                .version_group
+                .as_ref()
+                .map(|group| group.slug.as_str()),
+            Some("toy-main")
+        );
+        assert!(learnset.entries.iter().any(|entry| entry.method == "egg"));
+        // The train-only group stays available when picked explicitly.
+        assert!(
+            learnset
+                .version_groups
+                .iter()
+                .any(|group| group.slug == "toy-champions")
+        );
+
+        let detail = repository
+            .move_detail(900, "en")
+            .expect("move detail should succeed")
+            .expect("move should exist");
+        assert_eq!(detail.learner_version_group.as_deref(), Some("toy-main"));
+    }
+
+    #[test]
     fn item_catalogue_lists_items_with_their_pocket() {
         use pdx_app::ItemRepository;
 
@@ -981,7 +1025,15 @@ mod catalog_tests {
             .version_group
             .as_ref()
             .expect("a version group should be selected");
-        assert_eq!(selected.slug, learnset.version_groups[0].slug);
+        // The default is the latest game with real learnset data, not a `train`-only group.
+        assert_ne!(selected.slug, "champions");
+        assert!(learnset.entries.iter().any(|entry| entry.method == "egg"));
+        assert!(
+            learnset
+                .version_groups
+                .iter()
+                .any(|group| group.slug == "champions")
+        );
 
         let older = &learnset.version_groups[learnset.version_groups.len() - 1];
         let old_learnset = repository
@@ -1005,7 +1057,7 @@ mod catalog_tests {
                 .as_ref()
                 .expect("fallback version group")
                 .slug,
-            learnset.version_groups[0].slug
+            selected.slug
         );
 
         let empty = repository

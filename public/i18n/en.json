@@ -607,7 +607,13 @@
       "machine": "TM/HM",
       "egg": "Egg",
       "tutor": "Tutor",
-      "other": "Other"
+      "other": "Other",
+      "train": "Training",
+      "form-change": "Form change",
+      "light-ball-egg": "Egg (Light Ball)",
+      "stadium-surfing-pikachu": "Surfing Pikachu (Stadium)",
+      "xd-purification": "Purification (XD)",
+      "zygarde-cube": "Zygarde Cube"
     },
     "columns": {
       "name": "Move",

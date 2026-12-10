@@ -112,6 +112,7 @@ impl MoveRepository for SqliteSpeciesRepository {
                     .find(|group| group.slug == slug)
                     .cloned()
             })
+            .or_else(|| default_version_group(&self.connection, form_id, &version_groups))
             .or_else(|| version_groups.first().cloned());
 
         let Some(selected) = selected else {
@@ -349,11 +350,15 @@ fn map_move_detail_row(row: &Row<'_>) -> rusqlite::Result<MoveDetail> {
     })
 }
 
+/// Version groups that only list `train` moves (Pokémon Champions) are skipped when picking a
+/// default game: they carry no level-up, machine, egg or tutor data, so selecting them by default
+/// would hide the real learnset. They stay selectable explicitly.
 const LATEST_MOVE_GROUP_SQL: &str = r"
 SELECT vg.slug
 FROM form_move fm
 JOIN version_group vg ON vg.id = fm.version_group_id
 WHERE fm.move_id = ?1
+  AND fm.method_slug <> 'train'
 GROUP BY vg.id
 ORDER BY vg.order_index DESC
 LIMIT 1
@@ -455,6 +460,37 @@ fn load_learners(
     }
 
     Ok((Some(version_group), learners))
+}
+
+/// Latest version group of the form that has real learnset data (not only `train` moves).
+fn default_version_group(
+    connection: &Connection,
+    form_id: i64,
+    version_groups: &[VersionGroupRef],
+) -> Option<VersionGroupRef> {
+    let slug: Option<String> = connection
+        .query_row(
+            "SELECT vg.slug
+               FROM form_move fm
+               JOIN version_group vg ON vg.id = fm.version_group_id
+              WHERE fm.form_id = ?1
+                AND fm.method_slug <> 'train'
+              GROUP BY vg.id
+              ORDER BY vg.order_index DESC
+              LIMIT 1",
+            [form_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+
+    slug.and_then(|slug| {
+        version_groups
+            .iter()
+            .find(|group| group.slug == slug)
+            .cloned()
+    })
 }
 
 fn load_version_groups(
